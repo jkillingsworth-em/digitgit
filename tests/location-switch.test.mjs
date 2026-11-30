@@ -15,16 +15,18 @@ const stock = [
   { itemId: 'C', locationId: 'wh-c', quantity: 7, source: 'OH', docId: 'C_wh-c' },
 ];
 
-test('suggests only obvious warehouse matches', () => {
+test('suggests where each Google Sheet-era location goes', () => {
   assert.equal(suggestSwitchTarget({ id: 'wh-j', name: 'WH-J' }), 'WAREHOUSE J');
   assert.equal(suggestSwitchTarget({ id: 'wh-k', name: 'WH-K' }), 'WAREHOUSE K');
-  assert.equal(suggestSwitchTarget({ id: 'wh-c', name: 'WH-C' }), undefined); // C warehouse vs Section C is the owner's call
-  assert.equal(suggestSwitchTarget({ id: 'prod', name: 'PROD' }), undefined);
+  assert.equal(suggestSwitchTarget({ id: 'wh-c', name: 'WH-C' }), 'WAREHOUSE C'); // warehouse C, not Section C
+  assert.equal(suggestSwitchTarget({ id: 'prod', name: 'PROD' }), 'SECTION B');
+  assert.equal(suggestSwitchTarget({ id: 'x', name: 'WH C' }), 'WAREHOUSE C');
+  assert.equal(suggestSwitchTarget({ id: 'test-a', name: 'Test Shelf A' }), undefined);
 });
 
 test('renames the first location for each Sage name, merges the rest, and creates the missing ones', () => {
-  const plan = buildLocationSwitchPlan(locations, stock, { 'wh-c': 'SECTION C', 'wh-j': 'WAREHOUSE J', prod: 'WAREHOUSE J' });
-  assert.deepEqual(plan.rename.map(r => [r.id, r.to]).sort(), [['prod', 'WAREHOUSE J'], ['wh-c', 'SECTION C']]); // PROD holds more units, so it keeps its id
+  const plan = buildLocationSwitchPlan(locations, stock, { 'wh-c': 'WAREHOUSE C', 'wh-j': 'WAREHOUSE J', prod: 'WAREHOUSE J' });
+  assert.deepEqual(plan.rename.map(r => [r.id, r.to]).sort(), [['prod', 'WAREHOUSE J'], ['wh-c', 'WAREHOUSE C']]); // PROD holds more units, so it keeps its id
   assert.deepEqual(plan.merge, [{ fromId: 'wh-j', fromName: 'WH-J', toId: 'prod', toName: 'WAREHOUSE J' }]);
   assert.deepEqual(plan.create.map(c => c.name), ['SECTION A', 'SECTION B', 'SECTION D', 'WAREHOUSE I', 'WAREHOUSE K', 'WAREHOUSE L']);
   // A: 10 from WH-J added to the 25 already there; PROD's bin (more units) wins.
@@ -32,7 +34,7 @@ test('renames the first location for each Sage name, merges the rest, and create
   assert.deepEqual(plan.binConflicts, [{ itemId: 'A', locationName: 'WAREHOUSE J', kept: 'OFFICE', dropped: 'SHELF 1' }]);
   assert.deepEqual(plan.subLocations, { prod: ['SHELF 1'] });
   assert.equal(plan.unitsMoved, 10);
-  assert.deepEqual(plan.order.slice(0, 8), ['section-a', 'section-b', 'wh-c', 'section-d', 'warehouse-i', 'prod', 'warehouse-k', 'warehouse-l']);
+  assert.deepEqual(plan.order.slice(0, 8), ['section-a', 'section-b', 'section-d', 'wh-c', 'warehouse-i', 'prod', 'warehouse-k', 'warehouse-l']);
 });
 
 test('merging into an empty target moves on-hand and purchase-order stock without combining', () => {

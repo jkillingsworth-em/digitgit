@@ -54,7 +54,7 @@ test('bin codes follow the floor plan: building letter drops off, areas and room
 
 test('prefixes map to sections and warehouses; rooms and storage rooms are in Section A', () => {
   const none = [];
-  const expect = { J: 'WAREHOUSE J', I: 'WAREHOUSE I', K: 'WAREHOUSE K', L: 'WAREHOUSE L', B: 'SECTION B', B7: 'SECTION B', C2: 'SECTION C', D: 'SECTION D', A: 'SECTION A', R3: 'SECTION A', S1: 'SECTION A' };
+  const expect = { J: 'WAREHOUSE J', I: 'WAREHOUSE I', K: 'WAREHOUSE K', L: 'WAREHOUSE L', B: 'SECTION B', B7: 'SECTION B', C2: 'WAREHOUSE C', D: 'SECTION D', A: 'SECTION A', R3: 'SECTION A', S1: 'SECTION A' };
   for (const [prefix, name] of Object.entries(expect)) assert.deepEqual(suggestPrefixChoice(prefix, none), { kind: 'new', name }, prefix);
   assert.deepEqual(suggestPrefixChoice('OTHER', none), { kind: 'skip' });
   assert.equal(suggestPrefixChoice('RAW PCB', none), undefined);
@@ -65,7 +65,7 @@ test('prefixes map to sections and warehouses; rooms and storage rooms are in Se
 
 test('import plan adds only missing bins, creates new locations, sets bins, and lists parts the app lacks', () => {
   const { lines } = parseSageFile('sage.xlsx', workbook);
-  const locations = [{ id: 'wh-j', name: 'WAREHOUSE J', subLocations: ['LOFT-1'] }, { id: 'sec-c', name: 'SECTION C' }];
+  const locations = [{ id: 'wh-j', name: 'WAREHOUSE J', subLocations: ['LOFT-1'] }, { id: 'sec-c', name: 'WAREHOUSE C' }];
   const choices = {
     J: { kind: 'existing', locationId: 'wh-j' },
     C3: { kind: 'existing', locationId: 'sec-c' },
@@ -80,7 +80,7 @@ test('import plan adds only missing bins, creates new locations, sets bins, and 
   assert.deepEqual(plan.newLocations, [{ id: 'section-b', name: 'SECTION B' }]);
   assert.deepEqual(plan.addSubLocations, [
     { locationId: 'section-b', locationName: 'SECTION B', names: ['B4-SH-F'] },
-    { locationId: 'sec-c', locationName: 'SECTION C', names: ['C3'] },
+    { locationId: 'sec-c', locationName: 'WAREHOUSE C', names: ['C3'] },
     { locationId: 'wh-j', locationName: 'WAREHOUSE J', names: ['LOFT-2'] },
   ]);
   assert.deepEqual(plan.itemUpdates.map(u => [u.itemId, u.sageQty, u.sageOnPO]), [['563-20-1000', 1840, 1000], ['563-20-1055', -16, 0]]);

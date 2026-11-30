@@ -200,18 +200,17 @@ export function parseSageFile(fileName: string, data: Uint8Array): SageParseResu
 /* ---------- Bins and locations ---------- */
 
 /**
- * Electro-Mech's main locations, from the facility floor plan. Sage bin codes start with the
- * building letter (the first letter of its code name):
- *   Sections  A Athens (offices), B Boston, C Chicago, D Detroit
- *   Warehouses I Islamabad (1), J Jerusalem (2), K Kyoto (3), L Liverpool (4)
- * A letter followed by a number is an area or room inside a section: B7 = Area B7 in Section B,
- * R3 = Room 3 and S1 = Storage Room 1, both in Section A.
+ * Electro-Mech's main locations, as Sage names them. Sage bin codes start with the building letter:
+ *   Sections   A (offices), B, D
+ *   Warehouses C, I, J, K, L
+ * A letter followed by a number is an area or room inside that building: B7 = Area B7 in Section B,
+ * C2 = C2 in Warehouse C, R3 = Room 3 and S1 = Storage Room 1 (both in Section A).
  */
 export const SAGE_MAIN_LOCATIONS: { letter: string; name: string }[] = [
   { letter: 'A', name: 'SECTION A' },
   { letter: 'B', name: 'SECTION B' },
-  { letter: 'C', name: 'SECTION C' },
   { letter: 'D', name: 'SECTION D' },
+  { letter: 'C', name: 'WAREHOUSE C' },
   { letter: 'I', name: 'WAREHOUSE I' },
   { letter: 'J', name: 'WAREHOUSE J' },
   { letter: 'K', name: 'WAREHOUSE K' },
@@ -225,8 +224,7 @@ const ANYWHERE = new Set(['DEFAULT', 'OTHER', '']);
 /** Main location name for a Sage prefix, or '' when the prefix isn't a place (OTHER, RAW PCB, …). */
 export function suggestedLocationName(prefix: string): string {
   if (/^[RS]\d+$/.test(prefix)) return MAIN_BY_LETTER.get('A')!; // rooms and storage rooms are in Section A
-  if (/^[A-D]\d*$/.test(prefix)) return MAIN_BY_LETTER.get(prefix.charAt(0))!;
-  if (/^[IJKL]$/.test(prefix)) return MAIN_BY_LETTER.get(prefix)!;
+  if (/^[A-DIJKL]\d*$/.test(prefix)) return MAIN_BY_LETTER.get(prefix.charAt(0))!;
   return '';
 }
 

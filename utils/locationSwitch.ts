@@ -37,14 +37,22 @@ export interface LocationSwitchPlan {
 
 const upper = (value: string) => value.trim().toUpperCase();
 
-/** Suggests a Sage location for an app location from the Google Sheet era, when the match is obvious. */
+/**
+ * The Google Sheet-era locations and where they go in Sage, as confirmed by Electro-Mech:
+ * WH-C, WH-J and WH-K are Warehouses C, J and K, and PROD (the production shelf) is in Section B.
+ */
+const SHEET_ERA_TARGETS: Record<string, string> = {
+  'WH-C': 'WAREHOUSE C',
+  'WH-J': 'WAREHOUSE J',
+  'WH-K': 'WAREHOUSE K',
+  PROD: 'SECTION B',
+};
+
+/** Suggests the Sage location for a Google Sheet-era location, or undefined when it isn't one of them. */
 export function suggestSwitchTarget(location: LocationLike): string | undefined {
-  const name = upper(location.name);
-  const id = upper(location.id);
-  for (const sage of SAGE_MAIN_LOCATIONS) {
-    if (sage.letter === 'A' || sage.letter === 'B' || sage.letter === 'C' || sage.letter === 'D') continue;
-    // WH-J / J WAREHOUSE → WAREHOUSE J (warehouses only: "C warehouse" isn't obviously Section C)
-    if ([name, id].some(v => v === `WH-${sage.letter}` || v === `WH ${sage.letter}` || v === `${sage.letter} WAREHOUSE`)) return sage.name;
+  for (const value of [upper(location.name), upper(location.id)]) {
+    const key = value.replace(/^WH\s+/, 'WH-');
+    if (SHEET_ERA_TARGETS[key]) return SHEET_ERA_TARGETS[key];
   }
   return undefined;
 }
