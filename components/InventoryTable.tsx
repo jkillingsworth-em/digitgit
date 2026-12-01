@@ -648,7 +648,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
             return (
                 <React.Fragment key={category}>
                     <tr className="bg-white border-y-2 border-red-100">
-                        <td colSpan={8} className="px-2 md:px-3 xl:px-6 py-3">
+                        <td colSpan={8} className="px-3 lg:px-5 py-3">
                             <button onClick={() => toggleCategoryExpand(category)} className="w-full flex items-center justify-between">
                                 <div className="flex items-center gap-2">
                                     <TagIcon className="w-4 h-4 text-em-red" />
@@ -668,7 +668,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                                 return (
                                     <React.Fragment key={subKey}>
                                         <tr className="bg-neutral-100 border-b border-neutral-200">
-                                            <td colSpan={8} className="px-2 md:px-3 xl:px-6 py-3 shadow-[inset_4px_0_0_#d12129]">
+                                            <td colSpan={8} className="px-3 lg:px-5 py-3 shadow-[inset_4px_0_0_#d12129]">
                                                 <button onClick={() => toggleSubCategoryExpand(category, subCategory)} className="w-full flex items-center justify-between">
                                                     <span className="text-[15px] font-bold text-em-ink">{subCategory}</span>
                                                     <div className="flex items-center gap-2">
@@ -761,7 +761,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
             return (
                 <React.Fragment key={group.locationId}>
                     <tr className="bg-white border-y-2 border-red-100">
-                        <td colSpan={8} className="px-2 md:px-3 xl:px-6 py-3">
+                        <td colSpan={8} className="px-3 lg:px-5 py-3">
                             <button onClick={() => toggleLocationExpand(group.locationId)} className="w-full flex items-center justify-between">
                                 <div className="flex items-center gap-2">
                                     <MapPinIcon className="w-4 h-4 text-em-red" />
@@ -780,7 +780,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                         return (
                             <React.Fragment key={subKey}>
                                 <tr className="bg-neutral-100 border-b border-neutral-200">
-                                    <td colSpan={8} className="px-2 md:px-3 xl:px-6 py-3 shadow-[inset_4px_0_0_#d12129]">
+                                    <td colSpan={8} className="px-3 lg:px-5 py-3 shadow-[inset_4px_0_0_#d12129]">
                                         <button onClick={() => toggleSubLocationExpand(group.locationId, subGroup.name)} className="w-full flex items-center justify-between">
                                             <span className="text-[15px] font-bold text-em-ink">{binLabel(group.locationName, subGroup.name)}</span>
                                             <div className="flex items-center gap-2">
@@ -816,7 +816,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
         return locationSortedGroups.map(group => (
             <React.Fragment key={`location-sort-desktop-${group.name}`}>
                 <tr className="bg-white border-y-2 border-red-100">
-                    <td colSpan={8} className="px-2 md:px-3 xl:px-6 py-3">
+                    <td colSpan={8} className="px-3 lg:px-5 py-3">
                         <div className="flex items-center gap-2">
                             <MapPinIcon className="w-4 h-4 text-em-red" />
                             <span className="text-base font-bold text-em-red">{group.name}</span>
@@ -869,91 +869,95 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
         </div>
     );
 
-    const renderTableRow = (item: InventoryItemUI, quantity?: number, rowKey?: string) => (
-        <React.Fragment key={rowKey || `${item.id}-${quantity ?? 'total'}`}>
-            <tr className="hidden md:table-row xl:hidden border-b border-neutral-200 hover:bg-neutral-50 transition-colors group">
-                <td className="pl-2 md:pl-3 xl:pl-6 py-4 w-12 whitespace-nowrap align-middle">
-                     <input
+    /** Short category trail for under the name: "DIGITS · OUTDOOR · AMBER". */
+    const categoryTrail = (item: InventoryItemUI) => [
+        item.category,
+        ...(item.subCategory1 || []).slice(0, 1),
+        ...(item.subCategory2 || []).slice(0, 1),
+        item.subCategory3,
+    ].filter(Boolean).join(' · ');
+
+    /** Where the part is: its bins with stock, largest first. Two show; the rest sit behind "+N more". */
+    const WhereCell = ({ item }: { item: InventoryItemUI }) => {
+        const bins = item.locationsWithStock
+            .filter(s => s.source !== 'PO' && s.quantity !== 0)
+            .sort((a, b) => b.quantity - a.quantity);
+        if (bins.length === 0) return <span className="text-xs text-neutral-400">No stock</span>;
+        const all = bins.map(s => `${binLabel(s.locationName, s.subLocationDetail)}: ${s.quantity.toLocaleString()}`).join('\n');
+        return (
+            <div className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap" title={all}>
+                {bins.slice(0, 2).map(s => (
+                    <span key={`${s.locationId}-${s.subLocationDetail}`} className="flex min-w-0 max-w-[50%] shrink items-baseline gap-1 rounded bg-neutral-100 px-1.5 py-0.5 text-xs text-neutral-700">
+                        <span className="truncate">{binLabel(s.locationName, s.subLocationDetail)}</span>
+                        <b className="shrink-0 font-semibold tabular-nums text-em-ink">{s.quantity.toLocaleString()}</b>
+                    </span>
+                ))}
+                {bins.length > 2 && (
+                    <button
+                        type="button"
+                        onClick={e => { e.stopPropagation(); setItemToView(item); }}
+                        className="shrink-0 rounded border border-neutral-300 bg-white px-1.5 py-0.5 text-xs font-semibold text-em-ink hover:bg-neutral-50"
+                        title={all}
+                    >
+                        +{bins.length - 2} more
+                    </button>
+                )}
+            </div>
+        );
+    };
+
+    /**
+     * One desktop row for every screen size. Columns appear as the screen widens:
+     * item code and status from 1280px; Category and Where as their own columns from 1700px (below that the
+     * category sits under the name). Long names end in "…" with the full name on hover.
+     */
+    const renderTableRow = (item: InventoryItemUI, quantity?: number, rowKey?: string) => {
+        const qty = quantity ?? item.totalQuantity;
+        return (
+            <tr key={rowKey || `${item.id}-${quantity ?? 'total'}`} className="hidden md:table-row border-b border-neutral-200 hover:bg-neutral-50 transition-colors group">
+                <td className="pl-3 lg:pl-5 py-3 align-middle">
+                    <input
                         type="checkbox"
+                        aria-label={`Select ${item.id}`}
                         className="w-4 h-4 rounded border-neutral-300 text-red-800 focus:ring-red-800 cursor-pointer"
                         checked={selectedItemIds.has(item.id)}
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            handleSelectionToggle(item.id, e);
-                        }}
+                        onClick={(e) => { e.stopPropagation(); handleSelectionToggle(item.id, e); }}
                         onChange={() => {}}
-                     />
+                    />
                 </td>
-                <td className="px-2 md:px-3 xl:px-6 py-4 align-middle" onClick={(e) => handleRowClick(item, e)}>
-                    <div className="font-semibold text-em-ink text-[15px] cursor-pointer hover:text-em-red leading-tight max-w-[140px] lg:max-w-[200px] truncate" title={item.description}>{item.description}</div>
-                    <div className="mt-0.5 font-mono text-xs text-neutral-600">{item.id}</div>
+                <td className="hidden xl:table-cell px-3 py-3 align-middle font-mono text-[13px] text-neutral-800 truncate" onClick={(e) => handleRowClick(item, e)} title={item.id}>{item.id}</td>
+                <td className="px-3 py-3 align-middle min-w-0" onClick={(e) => handleRowClick(item, e)}>
+                    <div className="truncate text-[15px] font-semibold leading-snug text-em-ink cursor-pointer hover:text-em-red" title={item.description}>{item.description}</div>
+                    <div className="mt-0.5 flex min-w-0 gap-2 text-xs text-neutral-600 min-[1700px]:hidden">
+                        <span className="font-mono xl:hidden">{item.id}</span>
+                        <span className="truncate">{categoryTrail(item)}</span>
+                    </div>
                 </td>
-
-                {/* COMPACT STACK CATEGORY CELL */}
-                <td className="px-2 md:px-3 xl:px-6 py-4 text-left align-middle" onClick={(e) => handleRowClick(item, e)}>
+                <td className="hidden min-[1700px]:table-cell px-3 py-3 align-middle truncate" onClick={(e) => handleRowClick(item, e)}>
                     <CategoryCellContent item={item} />
                 </td>
-
-                <td className="px-2 md:px-3 xl:px-6 py-4 text-center whitespace-nowrap align-middle" onClick={(e) => handleRowClick(item, e)}>
+                <td className="hidden min-[1700px]:table-cell px-3 py-3 align-middle">
+                    <WhereCell item={item} />
+                </td>
+                <td className="hidden xl:table-cell px-3 py-3 align-middle" onClick={(e) => handleRowClick(item, e)}>
                     {item.isLowStock ? (
-                        <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-red-50 text-em-red">Low</span>
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-50 text-em-red whitespace-nowrap">Low stock</span>
                     ) : (
-                        <span className="inline-flex items-center px-2 py-1 rounded-full text-xs font-semibold bg-green-50 text-green-800">OK</span>
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-50 text-green-800 whitespace-nowrap">In stock</span>
                     )}
                 </td>
-                <td className="px-2 md:px-3 xl:px-6 py-4 text-center align-middle" onClick={(e) => handleRowClick(item, e)}>
-                    <span className={`text-base font-semibold tabular-nums ${item.isLowStock ? 'text-em-red' : 'text-em-ink'}`}>{quantity ?? item.totalQuantity}</span>
+                <td className="px-3 py-3 text-right align-middle" onClick={(e) => handleRowClick(item, e)}>
+                    <span className={`text-base font-semibold tabular-nums ${item.isLowStock ? 'text-em-red' : 'text-em-ink'}`}>{qty.toLocaleString()}</span>
                 </td>
-                <td className="px-2 md:px-3 xl:px-6 py-4 text-right align-middle whitespace-nowrap">
-                     <div className="flex justify-end gap-2">
-                        <button onClick={e => { e.stopPropagation(); onMoveClick(item); }} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold text-em-ink hover:bg-neutral-50"><ArrowRightLeftIcon className="h-4 w-4" />Move</button>
-                        <button aria-label={`More actions for ${item.id}`} onClick={e => { e.stopPropagation(); setActiveActionItem(item); }} className="h-9 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold hover:bg-neutral-100">More</button>
-                     </div>
-                </td>
-            </tr>
-
-            <tr className="hidden xl:table-row border-b border-neutral-200 hover:bg-neutral-50 transition-colors group">
-                <td className="pl-6 py-3.5 w-12 whitespace-nowrap align-middle">
-                     <input
-                        type="checkbox"
-                        className="w-4 h-4 rounded border-neutral-300 text-red-800 focus:ring-red-800 cursor-pointer"
-                        checked={selectedItemIds.has(item.id)}
-                        onClick={(e) => {
-                            e.stopPropagation();
-                            handleSelectionToggle(item.id, e);
-                        }}
-                        onChange={() => {}}
-                     />
-                </td>
-                <td className="px-6 py-3.5 w-[170px] align-middle font-mono text-sm text-neutral-800 truncate" onClick={(e) => handleRowClick(item, e)} title={item.id}>{item.id}</td>
-                <td className="px-6 py-3.5 align-middle text-left" onClick={(e) => handleRowClick(item, e)}>
-                    <div className="text-[15px] font-semibold text-em-ink cursor-pointer hover:text-em-red leading-snug break-words" title={item.description}>{item.description}</div>
-                </td>
-
-                {/* LARGE DESKTOP COMPACT STACK CELL */}
-                <td className="px-6 py-3.5 whitespace-nowrap text-left align-middle w-[220px]" onClick={(e) => handleRowClick(item, e)}>
-                    <CategoryCellContent item={item} />
-                </td>
-
-                <td className="px-6 py-3.5 text-left whitespace-nowrap align-middle w-[140px]" onClick={(e) => handleRowClick(item, e)}>
-                    {item.isLowStock ? (
-                        <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-red-50 text-em-red">Low stock</span>
-                    ) : (
-                        <span className="inline-flex items-center px-3 py-1 rounded-full text-xs font-semibold bg-green-50 text-green-800">In stock</span>
-                    )}
-                </td>
-                 <td className="px-6 py-3.5 text-center align-middle w-28" onClick={(e) => handleRowClick(item, e)}>
-                    <span className={`text-base font-semibold tabular-nums ${item.isLowStock ? 'text-em-red' : 'text-em-ink'}`}>{quantity ?? item.totalQuantity}</span>
-                </td>
-                <td className="px-6 py-3.5 text-right align-middle w-[200px] whitespace-nowrap">
+                <td className="pl-3 pr-3 lg:pr-5 py-3 text-right align-middle whitespace-nowrap">
                     <div className="flex justify-end gap-2">
                         <button onClick={e => { e.stopPropagation(); onMoveClick(item); }} className="inline-flex h-9 items-center gap-1.5 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold text-em-ink hover:bg-neutral-50"><ArrowRightLeftIcon className="h-4 w-4" />Move</button>
                         <button aria-label={`More actions for ${item.id}`} onClick={e => { e.stopPropagation(); setActiveActionItem(item); }} className="h-9 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold hover:bg-neutral-100">More</button>
-                     </div>
+                    </div>
                 </td>
             </tr>
-        </React.Fragment>
-    );
+        );
+    };
 
     const renderMobileRow = (item: InventoryItemUI, displayItem: InventoryItemUI = item, cardKey?: string) => (
         <InventoryCard
@@ -975,8 +979,8 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
     );
 
     const SortableHeader = ({ sortValue, title, className, children }: { sortValue: SortKey, title: string, className?: string, children?: React.ReactNode }) => (
-        <th scope="col" title={title} className={`px-2 md:px-3 xl:px-6 py-3 text-xs font-semibold text-neutral-600 ${className}`}>
-            <button onClick={() => handleSort(sortValue)} className={`flex items-center gap-1 hover:text-red-700 transition-colors whitespace-nowrap group ${className?.includes('text-center') ? 'justify-center w-full' : ''}`}>
+        <th scope="col" title={title} className={`px-3 py-3 text-xs font-semibold text-neutral-600 ${className}`}>
+            <button onClick={() => handleSort(sortValue)} className={`flex items-center gap-1 hover:text-red-700 transition-colors whitespace-nowrap group ${className?.includes('text-center') ? 'justify-center w-full' : className?.includes('text-right') ? 'justify-end w-full' : ''}`}>
                 {children}
                 <SortIcon direction={sortKey === sortValue ? sortDirection : undefined} className="w-4 h-4 text-neutral-700 group-hover:text-red-700" />
             </button>
@@ -1118,17 +1122,17 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
             </div>
 
             <div className="hidden md:block inventory-table-container overflow-x-auto rounded-lg shadow-sm border border-neutral-300">
-                <table className="min-w-full divide-y divide-neutral-200 xl:table-fixed">
+                <table className="w-full table-fixed divide-y divide-neutral-200">
                     <thead className="bg-em-page border-b border-neutral-200">
                         <tr>
-                            <th scope="col" className="pl-2 md:pl-3 xl:pl-6 py-3 text-left w-12"><input type="checkbox" className="w-4 h-4 rounded border-neutral-300 cursor-pointer text-red-700 focus:ring-red-700" checked={allVisibleSelected} onChange={() => onSelectAll(visibleItemIds, !allVisibleSelected)} /></th>
-                            <SortableHeader sortValue="id" title="Item code" className="hidden xl:table-cell text-left w-[180px]">Item code</SortableHeader>
-                            <SortableHeader sortValue="description" title="Item description" className="hidden xl:table-cell text-left w-auto">Description</SortableHeader>
-                            <SortableHeader sortValue="description" title="Item description" className="hidden md:table-cell xl:hidden text-left w-auto">Description</SortableHeader>
-                            <SortableHeader sortValue="category" title="Category" className="hidden md:table-cell text-left xl:w-[220px]">Category</SortableHeader>
-                            <th scope="col" className="px-2 md:px-3 xl:px-6 py-3 text-left text-xs font-semibold text-neutral-600 md:w-auto xl:w-[140px]">Status</th>
-                            <SortableHeader sortValue="quantityInView" title="Total quantity" className="text-center md:w-auto xl:w-28">Qty</SortableHeader>
-                            <th scope="col" className="px-2 md:px-3 xl:px-6 py-3 text-right text-xs font-semibold text-neutral-600 xl:w-[200px] rounded-tr-lg">Actions</th>
+                            <th scope="col" className="pl-3 lg:pl-5 py-3 text-left w-10 lg:w-12"><input type="checkbox" aria-label="Select all" className="w-4 h-4 rounded border-neutral-300 cursor-pointer text-red-700 focus:ring-red-700" checked={allVisibleSelected} onChange={() => onSelectAll(visibleItemIds, !allVisibleSelected)} /></th>
+                            <SortableHeader sortValue="id" title="Item code" className="hidden xl:table-cell text-left w-[140px]">Item code</SortableHeader>
+                            <SortableHeader sortValue="description" title="Item description" className="text-left min-[1700px]:w-[28%]">Description</SortableHeader>
+                            <SortableHeader sortValue="category" title="Category" className="hidden min-[1700px]:table-cell text-left w-[14%]">Category</SortableHeader>
+                            <th scope="col" className="hidden min-[1700px]:table-cell px-3 py-3 text-left text-xs font-semibold text-neutral-600">Where</th>
+                            <th scope="col" className="hidden xl:table-cell px-3 py-3 text-left text-xs font-semibold text-neutral-600 w-[116px]">Status</th>
+                            <SortableHeader sortValue="quantityInView" title="Total quantity" className="text-right w-[88px]">Qty</SortableHeader>
+                            <th scope="col" className="pl-3 pr-3 lg:pr-5 py-3 text-right text-xs font-semibold text-neutral-600 w-[188px] rounded-tr-lg">Actions</th>
                         </tr>
                     </thead>
                     <tbody className="divide-y divide-neutral-100 bg-white">
