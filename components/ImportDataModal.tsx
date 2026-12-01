@@ -8,6 +8,8 @@ import {
 
 interface ImportDataModalProps {
   onClose: () => void;
+  /** Render as a card on the Import / export page instead of a pop-up. */
+  embedded?: boolean;
   onImport: (items: InventoryItem[], stock: Stock[]) => Promise<void>;
 }
 
@@ -43,12 +45,13 @@ const Badge: React.FC<{ children: React.ReactNode }> = ({ children }) => (
   </span>
 );
 
-const ImportDataModal: React.FC<ImportDataModalProps> = ({ onClose, onImport }) => {
+const ImportDataModal: React.FC<ImportDataModalProps> = ({ onClose, onImport, embedded = false }) => {
   const [file, setFile] = useState<File | null>(null);
   const [error, setError] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [mode, setMode] = useState<ImportMode>('standard');
   const [preview, setPreview] = useState<{ items: number; stock: number; warnings: number } | null>(null);
+  const [done, setDone] = useState('');
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const modeHelp = useMemo(() => {
@@ -299,6 +302,14 @@ const ImportDataModal: React.FC<ImportDataModalProps> = ({ onClose, onImport }) 
 
       if (items.length === 0) throw new Error('No valid data rows found in CSV.');
       await onImport(items, stock);
+      if (embedded) {
+        // The page stays open: reset for the next file.
+        setDone(`Imported ${items.length} ${items.length === 1 ? 'product' : 'products'} from ${file?.name ?? 'the file'}.`);
+        setFile(null);
+        setPreview(null);
+        setIsProcessing(false);
+        if (fileInputRef.current) fileInputRef.current.value = '';
+      }
     } catch (err: any) {
       console.error('Import Error:', err);
       setError(err?.message || 'An error occurred during import.');
@@ -306,14 +317,15 @@ const ImportDataModal: React.FC<ImportDataModalProps> = ({ onClose, onImport }) 
     }
   };
 
-  return (
-    <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100] p-4 font-sans">
-      <div className="bg-white w-full max-w-lg rounded-lg shadow-xl overflow-hidden animate-fade-in-down">
+  const card = (
+      <div className={embedded ? 'overflow-hidden rounded-lg border border-neutral-200 bg-white' : 'bg-white w-full max-w-lg rounded-lg shadow-xl overflow-hidden animate-fade-in-down'}>
         <div className="border-b border-neutral-200 px-6 py-4 flex justify-between items-center bg-white">
-          <h2 className="font-bold tracking-wide text-lg text-neutral-800">Import from CSV</h2>
-          <button onClick={onClose} className="text-neutral-400 hover:text-neutral-600 p-1 transition-colors">
-            <XMarkIcon className="w-6 h-6" />
-          </button>
+          <h2 className="!mb-0 text-lg font-bold text-em-ink">Import products from CSV</h2>
+          {!embedded && (
+            <button onClick={onClose} aria-label="Close" className="text-neutral-400 hover:text-neutral-600 p-1 transition-colors">
+              <XMarkIcon className="w-6 h-6" />
+            </button>
+          )}
         </div>
 
         <div className="p-8 space-y-6">
@@ -359,14 +371,14 @@ const ImportDataModal: React.FC<ImportDataModalProps> = ({ onClose, onImport }) 
 
           <div className="pt-2">
             <label className="block text-[12px] font-bold text-neutral-500 mb-2">
-              CSV FILE
+              CSV file
             </label>
             <div className="flex items-center gap-4">
               <input
                 type="file"
                 accept=".csv,text/csv"
                 ref={fileInputRef}
-                onChange={handleFileChange}
+                onChange={event => { setDone(''); handleFileChange(event); }}
                 className="hidden"
               />
               <button
@@ -374,10 +386,10 @@ const ImportDataModal: React.FC<ImportDataModalProps> = ({ onClose, onImport }) 
                 onClick={() => fileInputRef.current?.click()}
                 className="bg-em-red text-white px-6 py-2.5 rounded-md font-bold text-sm tracking-wide shadow-sm hover:bg-red-700 transition-colors shrink-0"
               >
-                Choose File
+                Choose file
               </button>
-              <span className="text-sm font-bold text-neutral-700 truncate">
-                {file ? file.name : 'NO FILE CHOSEN'}
+              <span className="text-sm font-semibold text-neutral-700 truncate">
+                {file ? file.name : 'No file chosen'}
               </span>
             </div>
           </div>
@@ -391,9 +403,13 @@ const ImportDataModal: React.FC<ImportDataModalProps> = ({ onClose, onImport }) 
                 <div className="text-amber-700">{preview.warnings} warning(s) during map</div>
               )}
               <div className="font-medium text-neutral-500">
-                Warehouses map to wh-c / wh-k / wh-j / prod. Missing category defaults to UNASSIGNED.
+                C, K and J warehouse columns go to Warehouses C, K and J; the production shelf goes to B. Missing category defaults to UNASSIGNED.
               </div>
             </div>
+          )}
+
+          {done && !error && (
+            <div role="status" className="p-3 bg-green-50 border border-green-200 rounded text-green-800 text-sm font-semibold">{done}</div>
           )}
 
           {error && (
@@ -404,13 +420,15 @@ const ImportDataModal: React.FC<ImportDataModalProps> = ({ onClose, onImport }) 
         </div>
 
         <div className="bg-neutral-50 px-6 py-4 flex justify-end gap-3 border-t border-neutral-100">
-          <button
-            type="button"
-            onClick={onClose}
-            className="px-6 py-2.5 text-sm font-bold text-neutral-700 bg-white border border-neutral-300 rounded-md hover:bg-neutral-50 transition-colors"
-          >
-            Cancel
-          </button>
+          {!embedded && (
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-6 py-2.5 text-sm font-bold text-neutral-700 bg-white border border-neutral-300 rounded-md hover:bg-neutral-50 transition-colors"
+            >
+              Cancel
+            </button>
+          )}
           <button
             type="button"
             onClick={handleImportClick}
@@ -419,12 +437,14 @@ const ImportDataModal: React.FC<ImportDataModalProps> = ({ onClose, onImport }) 
  !file || isProcessing ? 'bg-neutral-400 cursor-not-allowed' : 'bg-neutral-800 hover:bg-neutral-900'
  }`}
           >
-            {isProcessing ? 'Processing...' : 'Import Data'}
+            {isProcessing ? 'Importing…' : 'Import'}
           </button>
         </div>
       </div>
-    </div>
   );
+
+  if (embedded) return card;
+  return <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-[100] p-4 font-sans">{card}</div>;
 };
 
 export default ImportDataModal;

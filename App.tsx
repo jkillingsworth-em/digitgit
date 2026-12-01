@@ -85,7 +85,8 @@ type ViewType =
   | 'admin-audit'
   | 'exceptions'
   | 'cycle-count'
-  | 'inventory-management';
+  | 'inventory-management'
+  | 'import-export';
 
 /** Views that mount InventoryTable (where searchQuery is applied). */
 const INVENTORY_LIST_VIEWS: ViewType[] = ['all', 'categories', 'locations'];
@@ -199,12 +200,9 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
   const [isEditModalOpen, setEditModalOpen] = useState(false);
   const [isMoveModalOpen, setMoveModalOpen] = useState(false);
   const [isMovePickerOpen, setMovePickerOpen] = useState(false);
-  const [isImportModalOpen, setImportModalOpen] = useState(false);
-  const [isImportExportOpen, setImportExportOpen] = useState(false);
   const [isReportModalOpen, setReportModalOpen] = useState(false);
   const [isScannerOpen, setScannerOpen] = useState(false);
   const [barcodeGeneratorContext, setBarcodeGeneratorContext] = useState<BarcodeGeneratorContext | null>(null);
-  const [isTailoredExportOpen, setTailoredExportOpen] = useState(false);
   const [isInventoryMgmtOpen, setInventoryMgmtOpen] = useState(false);
   const unsavedInventoryChanges = useRef(0);
   const handleUnsavedInventoryChange = useCallback((count: number) => { unsavedInventoryChanges.current = count; }, []);
@@ -246,7 +244,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
   }, []);
   const [viewAsStaff, setViewAsStaff] = useState(false);
   const isAdmin = hasAdminClaim && !(canViewAsStaff && viewAsStaff);
-  const adminViews = new Set<ViewType>(['admin-hub', 'admin-categories', 'admin-locations', 'admin-audit', 'inventory-management']);
+  const adminViews = new Set<ViewType>(['admin-hub', 'admin-categories', 'admin-locations', 'admin-audit', 'inventory-management', 'import-export']);
   useEffect(() => {
     let active = true;
     void auth.currentUser?.getIdTokenResult().then(result => {
@@ -591,7 +589,6 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
             tx.set(refs[index], { ...existing, ...entry });
           });
         });
-        setImportModalOpen(false);
         showToast(`Import processed.`, 'success');
       } catch (e: any) {
         console.error(e);
@@ -611,7 +608,6 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
     link.download = `inventory_export.csv`;
     link.click();
     setTimeout(() => URL.revokeObjectURL(url), 1000);
-    setTailoredExportOpen(false);
     showToast('Export complete.', 'success');
   }, [items, stock, showToast]);
 
@@ -1727,7 +1723,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         <NavigationView
           isAdmin={isAdmin}
           onOpenInventoryManagement={() => openInventoryManagement('EDIT')}
-          onOpenImportExport={() => setImportExportOpen(true)}
+          onOpenImportExport={() => handleNavigationViewChange('import-export')}
           currentView={currentView}
           onViewChange={handleNavigationViewChange}
           onCategoryNavigate={handleCategoryTreeNavigate}
@@ -1776,7 +1772,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
                         stock={stock}
                         locations={locations}
                         onInventoryManagement={() => openInventoryManagement('EDIT')}
-                        onImportExportClick={() => setImportExportOpen(true)}
+                        onImportExportClick={() => handleNavigationViewChange('import-export')}
                         onWarehouseClick={handleWarehouseDashboardDrilldown}
                         onAdminCategories={() => setCurrentView('admin-categories')}
                         onAdminLocations={() => setCurrentView('admin-locations')}
@@ -1852,7 +1848,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
                   onGoToDatabase={() => setCurrentView('admin-audit')}
                   onGoToExceptions={() => setCurrentView('exceptions')}
                   onGoToCycleCount={() => setCurrentView('cycle-count')}
-                  onOpenImportExport={() => setImportExportOpen(true)}
+                  onOpenImportExport={() => handleNavigationViewChange('import-export')}
                         />
               ) : currentView === 'admin-categories' && isAdmin ? (
                 <>
@@ -1877,6 +1873,22 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
                   onBack={() => openInventoryManagement('EDIT')}
                 />
                 </>
+              ) : currentView === 'import-export' && isAdmin ? (
+                <div className="space-y-5">
+                  <div>
+                    <div className="mb-1 text-[13px] text-neutral-500">Operations</div>
+                    <h1 className="!mb-1 text-[28px] font-bold leading-9 text-em-ink">Import / export</h1>
+                    <p className="text-neutral-600">Bring products and quantities in from a CSV, or download the inventory as a CSV for Excel or Google Sheets. To compare with Sage, use <button type="button" onClick={() => setCurrentView('exceptions')} className="font-semibold text-em-red hover:underline">Sage check</button>.</p>
+                  </div>
+                  <div className="grid items-start gap-5 lg:grid-cols-2">
+                    <Suspense fallback={<div className="p-6">Loading…</div>}>
+                      <ImportDataModal embedded onClose={() => undefined} onImport={handleImport} />
+                    </Suspense>
+                    <Suspense fallback={<div className="p-6">Loading…</div>}>
+                      <TailoredExportModal embedded onClose={() => undefined} onExport={handleQuickExport} />
+                    </Suspense>
+                  </div>
+                </div>
               ) : currentView === 'admin-audit' && isAdmin ? (
                 <Suspense fallback={<div className="text-center py-20">Loading audit tools...</div>}>
                   <DatabaseAudit
@@ -2029,28 +2041,6 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         {isMoveModalOpen && itemToMove && (
           <Suspense fallback={<div className="p-6">Loading Move Stock…</div>}>
             <MoveStockModal item={itemToMove} locations={locations} stock={stock} onClose={() => setMoveModalOpen(false)} onMoveStock={handleMoveStock} />
-          </Suspense>
-        )}
-        {isAdmin && isImportExportOpen && (
-          <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/50 p-4" onKeyDown={event => { if (event.key === 'Escape') setImportExportOpen(false); }}>
-            <section role="dialog" aria-modal="true" aria-labelledby="import-export-title" className="w-full max-w-md rounded-2xl bg-white p-6 shadow-2xl">
-              <h2 id="import-export-title" className="text-xl font-bold ">Import / Export</h2>
-              <div className="mt-6 grid gap-3">
-                <button autoFocus className="rounded-lg bg-em-red px-4 py-3 font-bold text-white" onClick={() => { setImportExportOpen(false); setImportModalOpen(true); }}>Import CSV</button>
-                <button className="rounded-lg border px-4 py-3 font-bold" onClick={() => { setImportExportOpen(false); setTailoredExportOpen(true); }}>Export CSV</button>
-                <button className="mt-2 px-4 py-2 font-bold text-neutral-600" onClick={() => setImportExportOpen(false)}>Cancel</button>
-              </div>
-            </section>
-          </div>
-        )}
-        {isAdmin && isTailoredExportOpen && (
-          <Suspense fallback={<div className="p-6">Opening Export…</div>}>
-            <TailoredExportModal onClose={() => setTailoredExportOpen(false)} onExport={handleQuickExport} />
-          </Suspense>
-        )}
-        {isAdmin && isImportModalOpen && (
-          <Suspense fallback={<div className="p-6">Loading Import…</div>}>
-            <ImportDataModal onClose={() => setImportModalOpen(false)} onImport={handleImport} />
           </Suspense>
         )}
         {isScannerOpen && (

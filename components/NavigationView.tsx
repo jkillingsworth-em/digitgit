@@ -28,7 +28,8 @@ type View =
     | 'admin-audit'
     | 'exceptions'
     | 'cycle-count'
-    | 'inventory-management';
+    | 'inventory-management'
+    | 'import-export';
 
 type DesktopMenu = 'categories' | 'locations' | 'admin' | null;
 type MobileDrawerSection = 'categories' | 'locations';
@@ -357,7 +358,7 @@ const NavigationView: React.FC<NavigationViewProps> = ({
             <SideItem icon={<ExclamationTriangleIcon className="h-4 w-4" />} label="Sage check" active={currentView === 'exceptions'} onClick={() => handleViewChange('exceptions')} />
             <SideItem icon={<PrinterIcon className="h-4 w-4" />} label="Print labels" onClick={handleOpenBarcodeLabels} />
             {isAdmin && onOpenImportExport && (
-                <SideItem icon={<ArrowDownTrayIcon className="h-4 w-4" />} label="Import / export" onClick={() => { onCloseMobileMenu(); onOpenImportExport(); }} />
+                <SideItem icon={<ArrowDownTrayIcon className="h-4 w-4" />} label="Import / export" active={currentView === 'import-export'} onClick={() => { onCloseMobileMenu(); onOpenImportExport(); }} />
             )}
 
             {isAdmin && (
