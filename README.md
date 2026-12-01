@@ -75,6 +75,10 @@ An admin uploads the Sage inventory export (.xlsx or .csv with *Item Code*, *Qty
 
 Saving writes `sageQty`, `sageOnPO`, `sageBins` and `sageAsOf` on each matching product. The page then lists: count differs, negative in Sage, not in Sage yet, negative in app, stock with no product, and missing details. App on hand excludes stock still on order (PO).
 
+## Categories and Locations pages
+
+**Locations** opens an overview: a card per location (units, parts, low stock, last approved count; *Count overdue* after 30 days) and the selected location's bins with their main category. From there: move stock, open the parts list (whole location or one bin), start a count, or print its bin labels. **Categories** opens a column browser (main category → sub 1 → sub 2 → sub 3) with the parts under the selection; *No category* collects unfiled parts. Picking a bin or category, or searching, opens the grouped parts list as before. Both are browse-only; admins get a *Manage* button.
+
 ## Activity
 
 The home page (desktop and phone) shows recent moves and cycle counts, and each product's details show its own history: who moved it where, and what counts found. It reads the existing `transfers` and `cycleCounts` records; admin edits and imports are not recorded yet.

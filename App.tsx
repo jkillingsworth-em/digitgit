@@ -50,6 +50,8 @@ const SelectPrintLocationModal = lazy(() => import('./components/SelectPrintLoca
 const InventoryManagementModal = lazy(() => import('./components/InventoryManagementModal'));
 const DatabaseAudit = lazy(() => import('./components/DatabaseAudit'));
 const SageCheck = lazy(() => import('./components/SageCheck'));
+const LocationsPage = lazy(() => import('./components/LocationsPage'));
+const CategoriesPage = lazy(() => import('./components/CategoriesPage'));
 const CycleCountView = lazy(() => import('./components/CycleCountView'));
 import type { CycleCountPostPayload } from './components/CycleCountView';
 import Toast from './components/Toast';
@@ -92,12 +94,13 @@ type ViewType =
 /** Views that mount InventoryTable (where searchQuery is applied). */
 const INVENTORY_LIST_VIEWS: ViewType[] = ['all', 'categories', 'locations'];
 
-type BarcodeGeneratorPrintType = 'selected' | 'category' | 'location' | 'search';
+type BarcodeGeneratorPrintType = 'selected' | 'category' | 'location' | 'search' | 'bins';
 
 interface BarcodeGeneratorContext {
   selectedItemIds?: string[];
   initialPrintType: BarcodeGeneratorPrintType;
   zIndexClassName?: string;
+  initialLocationId?: string;
 }
 
 interface CategoryDefinition {
@@ -1272,6 +1275,8 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
 
   // Sage check: last upload + how Sage bin prefixes map to app locations.
   const [sageSettings, setSageSettings] = useState<SageImportSettings>({});
+  // Categories / Locations open as overview pages; "list" shows the grouped parts list instead.
+  const [browseAsList, setBrowseAsList] = useState(false);
   // Parts picked on Sage check to count; cleared when leaving the count page.
   const [countPreset, setCountPreset] = useState<{ itemIds: string[]; locationId?: string } | undefined>();
   useEffect(() => {
@@ -1604,6 +1609,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
       selectedItemIds: options?.selectedItemIds,
       initialPrintType: options?.initialPrintType ?? 'search',
       zIndexClassName: options?.zIndexClassName,
+      initialLocationId: options?.initialLocationId,
     });
   }, []);
 
@@ -1638,6 +1644,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
     (view: ViewType) => {
       if (!confirmLeaveInventoryManagement()) return;
       clearNavigationTree();
+      setBrowseAsList(false);
       if (adminViews.has(view) && !isAdmin) {
         showToast('Administrator access required.', 'error');
         return;
@@ -1675,24 +1682,28 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
 
   // Browser back/forward: each page visited inside the app gets its own history entry.
   const historySnapshot = useMemo(
-    () => ({ emView: currentView, category: navigationCategoryLink, location: navigationLocationLink, filterLocations, filterCategories }),
-    [currentView, navigationCategoryLink, navigationLocationLink, filterLocations, filterCategories],
+    () => ({ emView: currentView, category: navigationCategoryLink, location: navigationLocationLink, filterLocations, filterCategories, list: browseAsList }),
+    [currentView, navigationCategoryLink, navigationLocationLink, filterLocations, filterCategories, browseAsList],
   );
+  // The search text is saved with each entry (so Back restores it) but typing doesn't add entries.
+  const searchForHistory = useRef(searchQuery);
+  searchForHistory.current = searchQuery;
   useEffect(() => {
-    const current = window.history.state as typeof historySnapshot | null;
-    const same = current?.emView !== undefined && JSON.stringify(current) === JSON.stringify(historySnapshot);
+    const current = window.history.state as (typeof historySnapshot & { search?: string }) | null;
+    const same = current?.emView !== undefined && JSON.stringify({ ...current, search: undefined }) === JSON.stringify({ ...historySnapshot, search: undefined });
     // After Back/Forward the browser already holds this entry, so nothing is added.
     if (same) return;
-    if (!current?.emView) window.history.replaceState(historySnapshot, '');
-    else window.history.pushState(historySnapshot, '');
+    const entry = { ...historySnapshot, search: searchForHistory.current };
+    if (!current?.emView) window.history.replaceState(entry, '');
+    else window.history.pushState(entry, '');
   }, [historySnapshot]);
   useEffect(() => {
     const onPopState = (event: PopStateEvent) => {
-      const target = event.state as typeof historySnapshot | null;
+      const target = event.state as (typeof historySnapshot & { search?: string }) | null;
       if (!target?.emView) return;
       if (!confirmLeaveInventoryManagement()) {
         // Stay put: put back the entry for the page we're still on.
-        window.history.pushState(historySnapshot, '');
+        window.history.pushState({ ...historySnapshot, search: searchForHistory.current }, '');
         return;
       }
       if (target.emView === 'inventory-management') setInventoryMgmtOpen(true);
@@ -1700,6 +1711,8 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
       setNavigationLocationLink(target.location ?? null);
       setFilterLocations(target.filterLocations ?? []);
       setFilterCategories(target.filterCategories ?? []);
+      setSearchQuery(target.search ?? '');
+      setBrowseAsList(Boolean(target.list));
       setCurrentView(target.emView);
     };
     window.addEventListener('popstate', onPopState);
@@ -1974,6 +1987,37 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
                     key={countPreset ? countPreset.itemIds.join(',') : 'normal'}
                   />
                 </Suspense>
+              ) : currentView === 'locations' && !browseAsList && !navigationLocationLink && filterLocations.length === 0 && !searchQuery.trim() ? (
+                <Suspense fallback={<div className="text-center py-20">Loading locations…</div>}>
+                  <LocationsPage
+                    items={items}
+                    stock={stock}
+                    locations={locations}
+                    isAdmin={isAdmin}
+                    onOpenList={(locationId, bin) => {
+                      if (!locationId) { setBrowseAsList(true); return; }
+                      handleLocationTreeNavigate(locationId);
+                      if (bin) setSearchQuery(bin);
+                    }}
+                    onMoveStock={() => setMovePickerOpen(true)}
+                    onCount={locationId => { setCountPreset({ itemIds: [], locationId }); setCurrentView('cycle-count'); }}
+                    onPrintBins={locationId => openBarcodeGenerator({ initialPrintType: 'bins', initialLocationId: locationId })}
+                    onManage={isAdmin ? () => setCurrentView('admin-locations') : undefined}
+                  />
+                </Suspense>
+              ) : currentView === 'categories' && !browseAsList && !navigationCategoryLink && filterCategories.length === 0 && !searchQuery.trim() ? (
+                <Suspense fallback={<div className="text-center py-20">Loading categories…</div>}>
+                  <CategoriesPage
+                    items={items}
+                    stock={stock}
+                    locations={locations}
+                    hierarchy={categoryHierarchyDoc || {}}
+                    isAdmin={isAdmin}
+                    onOpenList={link => { if (link) handleCategoryTreeNavigate(link); else setBrowseAsList(true); }}
+                    onOpenItem={itemId => { clearNavigationTree(); setSearchQuery(itemId); setCurrentView('all'); }}
+                    onManage={isAdmin ? () => setCurrentView('admin-categories') : undefined}
+                  />
+                </Suspense>
               ) : (
                 <div className="bg-white rounded-xl shadow-sm border border-neutral-200">
                   <Suspense fallback={<div className="text-center py-20">Loading table...</div>}>
@@ -2130,6 +2174,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
                   : selectedItemIds
               }
               initialPrintType={barcodeGeneratorContext.initialPrintType}
+              initialLocationId={barcodeGeneratorContext.initialLocationId}
               zIndexClassName={barcodeGeneratorContext.zIndexClassName}
             />
           </Suspense>

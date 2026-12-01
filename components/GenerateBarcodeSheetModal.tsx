@@ -18,6 +18,7 @@ interface GenerateBarcodeSheetModalProps {
     locations: Location[];
     selectedItemIds: Set<string>;
     initialPrintType?: PrintType;
+    initialLocationId?: string;
     zIndexClassName?: string;
 }
 
@@ -25,10 +26,10 @@ type PrintType = 'selected' | 'category' | 'location' | 'search' | 'bins';
 
 const TYPE_LABELS: Record<PrintType, string> = { search: 'Search', selected: 'Selected', category: 'Category', location: 'Location', bins: 'Bin labels' };
 
-const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ onClose, onGenerate, items, stock, locations, selectedItemIds, initialPrintType = 'search', zIndexClassName }) => {
+const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ onClose, onGenerate, items, stock, locations, selectedItemIds, initialPrintType = 'search', initialLocationId = '', zIndexClassName }) => {
     const [printType, setPrintType] = useState<PrintType>(initialPrintType);
     const [selectedCategory, setSelectedCategory] = useState('');
-    const [selectedLocation, setSelectedLocation] = useState('');
+    const [selectedLocation, setSelectedLocation] = useState(initialLocationId);
     const [searchQuery, setSearchQuery] = useState('');
     const [manualQueue, setManualQueue] = useState<InventoryItem[]>([]);
     
