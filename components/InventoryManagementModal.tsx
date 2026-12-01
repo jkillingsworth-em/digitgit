@@ -1004,7 +1004,7 @@ const InventoryManagementModal: React.FC<InventoryManagementModalProps> = ({
             locationId: seed.locationId || lastExistingInventoryDefaults?.locationId || getSuggestedLocationId(item.id),
             source: nextSource,
             poNumber: nextSource === 'PO' ? seed.poNumber || lastExistingInventoryDefaults?.poNumber || '' : '',
-            subLocationDetail: seed.subLocationDetail || lastExistingInventoryDefaults?.subLocationDetail || '',
+            subLocationDetail: seed.subLocationDetail || lastExistingInventoryDefaults?.subLocationDetail || (nextSource === 'PO' ? '' : 'DEFAULT'),
         };
     };
 
@@ -1082,7 +1082,7 @@ const InventoryManagementModal: React.FC<InventoryManagementModalProps> = ({
             locationId: seed.locationId || '',
             source: nextSource,
             poNumber: nextSource === 'PO' ? seed.poNumber || '' : '',
-            subLocationDetail: seed.subLocationDetail || '',
+            subLocationDetail: seed.subLocationDetail || (nextSource === 'PO' ? '' : 'DEFAULT'),
         });
     };
 

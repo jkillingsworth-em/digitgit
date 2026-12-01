@@ -41,7 +41,7 @@ const AddItemModal: React.FC<AddItemModalProps> = ({
 
     // Stock Locations
     const [stockEntries, setStockEntries] = useState<StockEntry[]>([
-        { id: Math.random().toString(), locationId: locations[0]?.id || '', subLocationDetail: '', quantity: '' }
+        { id: Math.random().toString(), locationId: locations[0]?.id || '', subLocationDetail: 'DEFAULT', quantity: '' }
     ]);
 
     // Usage History
@@ -68,7 +68,7 @@ const AddItemModal: React.FC<AddItemModalProps> = ({
     }, [availableCategories, itemToDuplicate?.category]);
 
     const handleAddLocation = () => {
-        setStockEntries([...stockEntries, { id: Math.random().toString(), locationId: locations[0]?.id || '', subLocationDetail: '', quantity: '' }]);
+        setStockEntries([...stockEntries, { id: Math.random().toString(), locationId: locations[0]?.id || '', subLocationDetail: 'DEFAULT', quantity: '' }]);
     };
 
     const handleRemoveLocation = (id: string) => {

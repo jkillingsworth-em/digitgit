@@ -18,7 +18,7 @@ import {
 } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import { InventoryItem, Location, PurchaseOrderRecord, Stock, ReportDataItem, PrintableLabel, CycleCountSession, SageImportSettings } from './types';
-import type { SageImportPlan } from './utils/sageImport';
+import { DEFAULT_BIN, type SageImportPlan } from './utils/sageImport';
 import type { LocationSwitchPlan } from './utils/locationSwitch';
 import { useInventoryData } from './hooks/useInventoryData';
 import { assertCountUnchanged } from './utils/cycleCountValidation';
@@ -160,7 +160,7 @@ const sanitizeStockItem = (stockItem: Stock): Stock => {
     locationId,
     quantity: Number(stockItem.quantity),
     source: stockItem.source || 'OH',
-    subLocationDetail: stockItem.subLocationDetail || '',
+    subLocationDetail: (stockItem.source || 'OH') === 'PO' ? (stockItem.subLocationDetail || '') : (stockItem.subLocationDetail || '').trim() || DEFAULT_BIN,
     locationBarcode: stockItem.locationBarcode || '',
     poNumber: stockItem.poNumber || '',
     dateReceived: stockItem.dateReceived || '',
@@ -712,7 +712,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
                   itemId: row.itemId, locationId: row.locationId,
                   quantity: previous + row.quantity,
                   source: row.source || existing?.source || 'OH',
-                  subLocationDetail: row.subLocationDetail || existing?.subLocationDetail || '',
+                  subLocationDetail: row.subLocationDetail || existing?.subLocationDetail || DEFAULT_BIN,
                   locationBarcode: existing?.locationBarcode || '',
                   poNumber: row.source === 'PO' ? row.poNumber : existing?.poNumber || '',
                   dateReceived: effectiveDate || existing?.dateReceived || '',
@@ -929,8 +929,8 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
                   itemId: entry.itemId, locationId: entry.locationId,
                   quantity: entry.quantity,
                   source: previous?.source || 'OH',
-                  subLocationDetail: typeof entry.subLocationDetail === 'string'
-                    ? entry.subLocationDetail : previous?.subLocationDetail || '',
+                  subLocationDetail: (typeof entry.subLocationDetail === 'string'
+                    ? entry.subLocationDetail.trim() : previous?.subLocationDetail || '') || DEFAULT_BIN,
                   locationBarcode: previous?.locationBarcode || '',
                   poNumber: previous?.poNumber || '',
                   dateReceived: effectiveDate || previous?.dateReceived || '',
@@ -1017,7 +1017,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
                 const loc = locationsByKey.get(key)!;
                 tx.set(state.ref, sanitizeStockItem({
                   itemId: loc.itemId, locationId: loc.locationId, quantity: nextQty,
-                  source: 'OH', subLocationDetail: incomingDetail.get(key) || '',
+                  source: 'OH', subLocationDetail: incomingDetail.get(key) || DEFAULT_BIN,
                   dateReceived: effectiveDate || '',
                 } as Stock));
               }
@@ -1115,7 +1115,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
             const updated = sanitizeStockItem({
               itemId: line.itemId, locationId: submitted.locationId,
               quantity: line.countedQty, source: existing?.source || 'OH',
-              subLocationDetail: line.subLocationDetail || existing?.subLocationDetail || '',
+              subLocationDetail: line.subLocationDetail || existing?.subLocationDetail || DEFAULT_BIN,
               locationBarcode: existing?.locationBarcode || '', poNumber: existing?.poNumber || '',
               dateReceived: existing?.dateReceived || now.slice(0, 10),
             } as Stock);
@@ -1390,6 +1390,12 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         }, { merge: true });
         if (move.fromDocId !== move.toDocId) batch.delete(doc(firestoreDb, 'stock', move.fromDocId));
         ops += 2;
+      }
+      // Every remaining on-hand record without a bin gets DEFAULT.
+      for (const entry of plan.defaultBins) {
+        if (ops >= 400) await flush();
+        batch.set(doc(firestoreDb, 'stock', entry.docId), { subLocationDetail: DEFAULT_BIN }, { merge: true });
+        ops += 1;
       }
       await flush();
 
@@ -1976,7 +1982,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         </div>
         </div>
 
-        {currentView !== 'cycle-count' && (
+        {(
         <MobileFooter
           isAdmin={isAdmin}
           onMoveClick={() => setMovePickerOpen(true)}
@@ -1987,6 +1993,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
           }}
           onSearchClick={toggleSearchBar}
           onScanClick={() => setScannerOpen(true)}
+          onLabelsClick={() => openBarcodeGenerator()}
         />
         )}
 

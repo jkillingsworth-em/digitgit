@@ -19,7 +19,7 @@ test('suggests where each Google Sheet-era location goes', () => {
   assert.equal(suggestSwitchTarget({ id: 'wh-j', name: 'WH-J' }), 'WAREHOUSE J');
   assert.equal(suggestSwitchTarget({ id: 'wh-k', name: 'WH-K' }), 'WAREHOUSE K');
   assert.equal(suggestSwitchTarget({ id: 'wh-c', name: 'WH-C' }), 'WAREHOUSE C'); // warehouse C, not Section C
-  assert.equal(suggestSwitchTarget({ id: 'prod', name: 'PROD' }), 'SECTION B');
+  assert.equal(suggestSwitchTarget({ id: 'prod', name: 'PROD' }), 'B');
   assert.equal(suggestSwitchTarget({ id: 'x', name: 'WH C' }), 'WAREHOUSE C');
   assert.equal(suggestSwitchTarget({ id: 'test-a', name: 'Test Shelf A' }), undefined);
 });
@@ -28,19 +28,22 @@ test('renames the first location for each Sage name, merges the rest, and create
   const plan = buildLocationSwitchPlan(locations, stock, { 'wh-c': 'WAREHOUSE C', 'wh-j': 'WAREHOUSE J', prod: 'WAREHOUSE J' });
   assert.deepEqual(plan.rename.map(r => [r.id, r.to]).sort(), [['prod', 'WAREHOUSE J'], ['wh-c', 'WAREHOUSE C']]); // PROD holds more units, so it keeps its id
   assert.deepEqual(plan.merge, [{ fromId: 'wh-j', fromName: 'WH-J', toId: 'prod', toName: 'WAREHOUSE J' }]);
-  assert.deepEqual(plan.create.map(c => c.name), ['SECTION A', 'SECTION B', 'SECTION D', 'WAREHOUSE I', 'WAREHOUSE K', 'WAREHOUSE L']);
+  assert.deepEqual(plan.create.map(c => c.name), ['A', 'B', 'D', 'WAREHOUSE I', 'WAREHOUSE K', 'WAREHOUSE L']);
   // A: 10 from WH-J added to the 25 already there; PROD's bin (more units) wins.
   assert.deepEqual(plan.stockMoves, [{ fromDocId: 'A_wh-j', toDocId: 'A_prod', itemId: 'A', toLocationId: 'prod', quantity: 35, source: 'OH', subLocationDetail: 'OFFICE', combined: true }]);
   assert.deepEqual(plan.binConflicts, [{ itemId: 'A', locationName: 'WAREHOUSE J', kept: 'OFFICE', dropped: 'SHELF 1' }]);
-  assert.deepEqual(plan.subLocations, { prod: ['SHELF 1'] });
+  assert.deepEqual(plan.subLocations.prod, ['DEFAULT', 'SHELF 1', 'OFFICE']);
+  assert.ok(['a', 'b', 'd', 'wh-c', 'warehouse-i', 'warehouse-k', 'warehouse-l'].every(id => plan.subLocations[id]?.includes('DEFAULT')));
+  // Records that stay put with no bin get DEFAULT (B at PROD, C at WH-C).
+  assert.deepEqual(plan.defaultBins.map(d => d.docId).sort(), ['B_prod', 'C_wh-c']);
   assert.equal(plan.unitsMoved, 10);
-  assert.deepEqual(plan.order.slice(0, 8), ['section-a', 'section-b', 'section-d', 'wh-c', 'warehouse-i', 'prod', 'warehouse-k', 'warehouse-l']);
+  assert.deepEqual(plan.order.slice(0, 8), ['a', 'b', 'd', 'wh-c', 'warehouse-i', 'prod', 'warehouse-k', 'warehouse-l']);
 });
 
 test('merging into an empty target moves on-hand and purchase-order stock without combining', () => {
   const plan = buildLocationSwitchPlan(locations, stock, { 'wh-c': 'WAREHOUSE J', 'wh-j': 'WAREHOUSE J', prod: 'keep' });
   assert.deepEqual(plan.merge.map(m => m.fromId), ['wh-c']);
-  assert.deepEqual(plan.stockMoves, [{ fromDocId: 'C_wh-c', toDocId: 'C_wh-j', itemId: 'C', toLocationId: 'wh-j', quantity: 7, source: 'OH', subLocationDetail: '', combined: false }]);
+  assert.deepEqual(plan.stockMoves, [{ fromDocId: 'C_wh-c', toDocId: 'C_wh-j', itemId: 'C', toLocationId: 'wh-j', quantity: 7, source: 'OH', subLocationDetail: 'DEFAULT', combined: false }]);
   assert.ok(plan.order.includes('prod'));
   // PROD folds into an existing WAREHOUSE J: its on-hand record moves and its purchase-order record follows.
   const intoExisting = buildLocationSwitchPlan([...locations, { id: 'j', name: 'WAREHOUSE J' }], stock, { 'wh-c': 'keep', 'wh-j': 'keep', prod: 'WAREHOUSE J' });

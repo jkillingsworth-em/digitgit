@@ -53,6 +53,7 @@ const SageLocationSwitch: React.FC<Props> = ({ locations, stock, onSwitch }) => 
       plan.rename.length ? `rename ${plan.rename.length}` : '',
       plan.merge.length ? `merge ${plan.merge.length} (moving ${plan.unitsMoved.toLocaleString()} units)` : '',
       plan.create.length ? `add ${plan.create.length}` : '',
+      plan.defaultBins.length ? `set DEFAULT on ${plan.defaultBins.length} records with no bin` : '',
     ].filter(Boolean).join(', ');
     if (!window.confirm(`Switch locations to Sage: ${summary}. Quantities are kept; only where they're filed changes. Continue?`)) return;
     setSaving(true);
@@ -119,6 +120,9 @@ const SageLocationSwitch: React.FC<Props> = ({ locations, stock, onSwitch }) => 
             <p className="text-sm text-neutral-700">
               Moves {plan.unitsMoved.toLocaleString()} units on {plan.stockMoves.length.toLocaleString()} stock records{plan.stockMoves.some(m => m.combined) ? '. Where a part is already in the target, the quantities are added together' : ''}.
             </p>
+          )}
+          {plan.defaultBins.length > 0 && (
+            <p className="text-sm text-neutral-700">{plan.defaultBins.length.toLocaleString()} stock {plan.defaultBins.length === 1 ? 'record has' : 'records have'} no bin yet and will get <b className="font-semibold">DEFAULT</b> (anywhere in that location).</p>
           )}
           {plan.binConflicts.length > 0 && (
             <div className="rounded-md border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">

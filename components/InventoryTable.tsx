@@ -1,4 +1,5 @@
 import { useDialogFocus } from '../hooks/useDialogFocus';
+import { DEFAULT_BIN, binLabel } from '../utils/sageImport';
 import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { InventoryItem, Location, Stock, PrintableLabel, InventoryItemUI } from '../types';
 import { TrashIcon } from './icons/TrashIcon';
@@ -403,7 +404,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
             const locGroups: Record<string, { name: string; items: { item: InventoryItemUI; stock: Stock }[] }> = {};
             sortedItems.forEach(item => {
                 item.locationsWithStock.forEach(s => {
-                    const key = `${s.locationName} ${s.subLocationDetail ? ` - ${s.subLocationDetail}` : ''}`;
+                    const key = binLabel(s.locationName, s.subLocationDetail);
                     if (!locGroups[key]) locGroups[key] = { name: key, items: [] };
                     locGroups[key].items.push({ item, stock: s });
                 });
@@ -446,7 +447,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                     }
 
                     const group = groupMap.get(entry.locationId)!;
-                    const subGroupName = entry.subLocationDetail?.trim() || 'UNASSIGNED';
+                    const subGroupName = entry.subLocationDetail?.trim() || DEFAULT_BIN;
                     if (!group.subGroups.has(subGroupName)) {
                         group.subGroups.set(subGroupName, []);
                     }
@@ -468,8 +469,9 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                 const subLocationOrder = new Map((locationMeta?.subLocations || []).map((name, index) => [name.trim().toUpperCase(), index]));
                 const subGroups = Array.from(group.subGroups.entries())
                     .sort(([aName], [bName]) => {
-                        if (aName === 'UNASSIGNED') return 1;
-                        if (bName === 'UNASSIGNED') return -1;
+                        // DEFAULT ("anywhere in this location") comes first.
+                        if (aName.toUpperCase() === DEFAULT_BIN) return -1;
+                        if (bName.toUpperCase() === DEFAULT_BIN) return 1;
 
                         const aIndex = subLocationOrder.get(aName.toUpperCase());
                         const bIndex = subLocationOrder.get(bName.toUpperCase());
@@ -694,7 +696,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
         quantityInView: stockEntry.quantity,
         totalQuantity: stockEntry.quantity,
         locationsWithStock: [stockEntry],
-        stockTooltip: `${stockEntry.locationName}${stockEntry.subLocationDetail ? ` / ${stockEntry.subLocationDetail}` : ''}: ${stockEntry.quantity}`,
+        stockTooltip: `${binLabel(stockEntry.locationName, stockEntry.subLocationDetail)}: ${stockEntry.quantity}`,
     });
 
     const renderLocationAccordionMobile = () => {
@@ -727,7 +729,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                                             onClick={() => toggleSubLocationExpand(group.locationId, subGroup.name)}
                                             className="w-full flex items-center justify-between px-3 py-2.5 bg-neutral-100 shadow-[inset_4px_0_0_#d12129]"
                                         >
-                                            <span className="text-[15px] font-bold text-em-ink">{subGroup.name}</span>
+                                            <span className="text-[15px] font-bold text-em-ink">{binLabel(group.locationName, subGroup.name)}</span>
                                             <div className="flex items-center gap-2">
                                                 <span className="text-sm font-semibold text-neutral-600">{subGroup.itemCount} {(subGroup.itemCount) === 1 ? 'item' : 'items'}</span>
                                                 <ChevronDownIcon className={`w-4 h-4 text-neutral-500 transition-transform ${isSubExpanded ? 'rotate-180' : ''}`} />
@@ -780,7 +782,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                                 <tr className="bg-neutral-100 border-b border-neutral-200">
                                     <td colSpan={8} className="px-2 md:px-3 xl:px-6 py-3 shadow-[inset_4px_0_0_#d12129]">
                                         <button onClick={() => toggleSubLocationExpand(group.locationId, subGroup.name)} className="w-full flex items-center justify-between">
-                                            <span className="text-[15px] font-bold text-em-ink">{subGroup.name}</span>
+                                            <span className="text-[15px] font-bold text-em-ink">{binLabel(group.locationName, subGroup.name)}</span>
                                             <div className="flex items-center gap-2">
                                                 <span className="text-sm font-semibold text-neutral-600">{subGroup.itemCount} {(subGroup.itemCount) === 1 ? 'item' : 'items'}</span>
                                                 <ChevronDownIcon className={`w-4 h-4 text-neutral-500 transition-transform ${isSubExpanded ? 'rotate-180' : ''}`} />

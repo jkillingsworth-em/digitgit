@@ -4,6 +4,7 @@ import { ClockIcon } from './icons/ClockIcon';
 import { CameraIcon } from './icons/CameraIcon';
 import { PlusIcon } from './icons/PlusIcon';
 import { MagnifyingGlassIcon } from './icons/MagnifyingGlassIcon';
+import { PrinterIcon } from './icons/PrinterIcon';
 
 interface MobileFooterProps {
   isAdmin: boolean;
@@ -12,6 +13,8 @@ interface MobileFooterProps {
   onAddClick: () => void;
   onSearchClick: () => void;
   onScanClick: () => void;
+  /** Staff get Labels in the last slot (admins get Add). */
+  onLabelsClick: () => void;
 }
 
 const TabButton: React.FC<{ label: string; icon: React.ReactNode; onClick: () => void }> = ({ label, icon, onClick }) => (
@@ -22,11 +25,11 @@ const TabButton: React.FC<{ label: string; icon: React.ReactNode; onClick: () =>
 );
 
 /** Phone bottom bar: the floor jobs, with Scan raised in the middle. */
-const MobileFooter: React.FC<MobileFooterProps> = ({ isAdmin, onMoveClick, onAuditClick, onAddClick, onSearchClick, onScanClick }) => {
+const MobileFooter: React.FC<MobileFooterProps> = ({ isAdmin, onMoveClick, onAuditClick, onAddClick, onSearchClick, onScanClick, onLabelsClick }) => {
   return (
     <>
       <nav
-        className="fixed bottom-0 left-0 right-0 z-50 border-t border-neutral-200 bg-white md:hidden"
+        className="fixed bottom-0 left-0 right-0 z-[60] border-t border-neutral-200 bg-white md:hidden"
         style={{ paddingBottom: 'env(safe-area-inset-bottom)' }}
         aria-label="Quick actions"
       >
@@ -47,7 +50,7 @@ const MobileFooter: React.FC<MobileFooterProps> = ({ isAdmin, onMoveClick, onAud
           <TabButton label={isAdmin ? 'Audit' : 'Count'} icon={<ClockIcon className="h-6 w-6" />} onClick={onAuditClick} />
           {isAdmin
             ? <TabButton label="Add" icon={<PlusIcon className="h-6 w-6" />} onClick={onAddClick} />
-            : <span className="flex-1" aria-hidden="true" />}
+            : <TabButton label="Labels" icon={<PrinterIcon className="h-6 w-6" />} onClick={onLabelsClick} />}
         </div>
       </nav>
       <div className="h-20 md:hidden" />

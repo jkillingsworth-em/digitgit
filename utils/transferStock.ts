@@ -42,7 +42,7 @@ export async function transferStock(db: Firestore, actor: string, rawItem: strin
             ...(detail.trim() ? { subLocationDetail: detail.trim() } : {}) });
         } else {
           tx.set(toRef, { itemId, locationId: to, quantity, source: existing.source || 'OH',
-            subLocationDetail: detail.trim(), locationBarcode: '', poNumber: '', dateReceived: '',
+            subLocationDetail: detail.trim() || 'DEFAULT', locationBarcode: '', poNumber: '', dateReceived: '',
             docId: toRef.id, lastTransferId: transfer.id });
         }
         tx.set(transfer, { itemId, fromLocationId: from, toLocationId: to, fromStockId: fromRef.id,

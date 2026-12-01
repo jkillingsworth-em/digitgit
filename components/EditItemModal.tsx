@@ -289,7 +289,7 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ item, stock, locations, o
                 itemId: item.id,
                 locationId: '',
                 quantity: 0,
-                subLocationDetail: '',
+                subLocationDetail: 'DEFAULT',
                 source: 'OH',
                 isNew: true
             }

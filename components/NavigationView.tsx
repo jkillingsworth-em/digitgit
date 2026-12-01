@@ -388,9 +388,11 @@ const NavigationView: React.FC<NavigationViewProps> = ({
                     <div className="fixed inset-0 bg-black/50" onClick={onCloseMobileMenu}></div>
                     <div className="relative flex h-full w-[300px] max-w-[85%] flex-col overflow-y-auto bg-em-ink px-3 pb-6 pt-4 text-neutral-300 shadow-2xl animate-fade-in-down">
                         <div className="mb-3 flex items-center gap-2.5 px-2.5">
-                            <img src="/brand/electro-mech-mark.png" alt="" className="h-8 w-8" />
-                            <img src="/brand/electro-mech-wordmark-white.png" alt="Electro-Mech" className="h-[13px] w-auto" />
-                            <button onClick={onCloseMobileMenu} aria-label="Close menu" className="ml-auto flex h-9 w-9 items-center justify-center rounded-md text-neutral-400 hover:bg-white/10 hover:text-white">
+                            <img src="/brand/electro-mech-mark.png" alt="" className="h-7 w-7 shrink-0" />
+                            <span className="min-w-0 flex-1">
+                                <img src="/brand/electro-mech-wordmark-white.png" alt="Electro-Mech" className="h-auto w-full max-w-[140px]" />
+                            </span>
+                            <button onClick={onCloseMobileMenu} aria-label="Close menu" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-md text-neutral-400 hover:bg-white/10 hover:text-white">
                                 <XMarkIcon className="h-5 w-5" />
                             </button>
                         </div>

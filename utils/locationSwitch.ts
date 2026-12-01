@@ -1,4 +1,4 @@
-import { SAGE_MAIN_LOCATIONS, locationIdForName } from './sageImport.ts';
+import { DEFAULT_BIN, SAGE_MAIN_LOCATIONS, locationIdForName } from './sageImport.ts';
 
 interface LocationLike { id: string; name: string; subLocationPrompt?: string; subLocations?: string[] }
 interface StockLike { itemId: string; locationId: string; quantity: number; source?: string; subLocationDetail?: string; docId?: string }
@@ -28,6 +28,8 @@ export interface LocationSwitchPlan {
   }[];
   /** Parts whose two bins disagreed when combining; the bin holding more units was kept. */
   binConflicts: { itemId: string; locationName: string; kept: string; dropped: string }[];
+  /** On-hand records that stay where they are but have no bin yet; they get DEFAULT. */
+  defaultBins: { docId: string; itemId: string; locationId: string }[];
   /** Sub-location lists to add to each surviving location. */
   subLocations: Record<string, string[]>;
   /** New location order: Sage locations first (A, B, C, D, I, J, K, L), then anything kept. */
@@ -39,13 +41,13 @@ const upper = (value: string) => value.trim().toUpperCase();
 
 /**
  * The Google Sheet-era locations and where they go in Sage, as confirmed by Electro-Mech:
- * WH-C, WH-J and WH-K are Warehouses C, J and K, and PROD (the production shelf) is in Section B.
+ * WH-C, WH-J and WH-K are Warehouses C, J and K, and PROD (the production shelf) is in building B.
  */
 const SHEET_ERA_TARGETS: Record<string, string> = {
   'WH-C': 'WAREHOUSE C',
   'WH-J': 'WAREHOUSE J',
   'WH-K': 'WAREHOUSE K',
-  PROD: 'SECTION B',
+  PROD: 'B',
 };
 
 /** Suggests the Sage location for a Google Sheet-era location, or undefined when it isn't one of them. */
@@ -131,20 +133,32 @@ export function buildLocationSwitchPlan(locations: LocationLike[], stock: StockL
     if (move.source === 'PO') return;
     const final = finalOnHand.get(move.toDocId)!;
     move.quantity = final.quantity;
-    move.subLocationDetail = final.subLocationDetail;
+    move.subLocationDetail = final.subLocationDetail || DEFAULT_BIN;
     move.combined = final.combined;
   });
 
-  const subLocations: Record<string, string[]> = {};
+  const defaultBins = stock
+    .filter(s => s.source !== 'PO' && !mergedFrom.has(s.locationId) && !upper(s.subLocationDetail || ''))
+    .map(s => ({ docId: s.docId || `${s.itemId}_${s.locationId}`, itemId: s.itemId, locationId: s.locationId }));
+
+  // Every Sage location offers DEFAULT ("anywhere in this location") as a bin.
+  const subLocations: Record<string, string[]> = Object.fromEntries(
+    SAGE_MAIN_LOCATIONS.map(loc => [targetId.get(loc.name)!, [DEFAULT_BIN]]),
+  );
   merge.forEach(m => {
     const from = locations.find(loc => loc.id === m.fromId);
     const names = (from?.subLocations || []).map(upper).filter(Boolean);
     if (names.length) subLocations[m.toId] = Array.from(new Set([...(subLocations[m.toId] || []), ...names]));
+  });
+  stockMoves.forEach(move => {
+    if (move.source === 'OH' && move.subLocationDetail && !(subLocations[move.toLocationId] || []).includes(move.subLocationDetail)) {
+      subLocations[move.toLocationId] = [...(subLocations[move.toLocationId] || []), move.subLocationDetail];
+    }
   });
 
   const survivors = locations.filter(loc => !mergedFrom.has(loc.id)).map(loc => loc.id);
   const sageIds = sageNames.map(name => targetId.get(name)!);
   const order = [...sageIds, ...survivors.filter(id => !sageIds.includes(id))];
 
-  return { create, rename, merge, stockMoves, binConflicts, subLocations, order, unitsMoved };
+  return { create, rename, merge, stockMoves, binConflicts, defaultBins, subLocations, order, unitsMoved };
 }

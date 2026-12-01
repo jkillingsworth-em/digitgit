@@ -329,7 +329,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
   const locLabel = (id: string) => locations.find(l => l.id === id)?.name || id;
 
   return (
-    <div className="w-full mx-auto max-w-3xl count-workspace px-2 sm:px-4 pb-28 space-y-6 animate-fade-in-down">
+    <div className="w-full mx-auto max-w-3xl count-workspace px-2 sm:px-4 pb-24 md:pb-28 space-y-6 animate-fade-in-down">
       <header className="space-y-3 pt-2">
         <div className="flex items-center justify-between gap-3">
           <button
@@ -687,7 +687,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
 
       {/* Sticky footer */}
       {step !== 'done' && (
-        <div className="fixed bottom-0 inset-x-0 z-[55] border-t border-neutral-200 bg-white/95 backdrop-blur px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] shadow-[0_-8px_30px_rgba(0,0,0,0.08)]">
+        <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-[55] border-t border-neutral-200 bg-white/95 px-4 py-3 shadow-[0_-8px_30px_rgba(0,0,0,0.08)] backdrop-blur md:bottom-0 md:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="mx-auto max-w-3xl flex items-center gap-3">
             {step === 'setup' && (
               <>

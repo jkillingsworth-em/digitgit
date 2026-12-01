@@ -1,6 +1,7 @@
 import React, { useMemo, useRef, useState } from 'react';
 import type { InventoryItem, Location, SageImportSettings, Stock } from '../types';
 import {
+  binLabel,
   buildSageImportPlan,
   parseSageFile,
   summarizePrefixes,
@@ -56,7 +57,7 @@ export function computeSageCheck(items: InventoryItem[], stock: Stock[], locatio
   onHand.forEach(entry => byItem.set(entry.itemId, [...(byItem.get(entry.itemId) || []), entry]));
   const whereText = (entries: Stock[]) => entries
     .filter(entry => entry.quantity !== 0)
-    .map(entry => `${locationName.get(entry.locationId) || entry.locationId}${entry.subLocationDetail ? ` ${entry.subLocationDetail}` : ''} ${entry.quantity.toLocaleString()}`)
+    .map(entry => `${binLabel(locationName.get(entry.locationId) || entry.locationId, entry.subLocationDetail)}: ${entry.quantity.toLocaleString()}`)
     .join(' · ') || '—';
 
   const rows: SageCheckRow[] = [];
@@ -82,7 +83,7 @@ export function computeSageCheck(items: InventoryItem[], stock: Stock[], locatio
   });
   onHand.forEach((entry, index) => {
     const key = entry.docId || `${entry.itemId}_${entry.locationId}_${index}`;
-    const where = `${locationName.get(entry.locationId) || entry.locationId}${entry.subLocationDetail ? ` ${entry.subLocationDetail}` : ''} ${entry.quantity.toLocaleString()}`;
+    const where = `${binLabel(locationName.get(entry.locationId) || entry.locationId, entry.subLocationDetail)}: ${entry.quantity.toLocaleString()}`;
     const item = items.find(i => i.id === entry.itemId);
     if (entry.quantity < 0) {
       rows.push({ key: `neg-app:${key}`, issue: 'negative_stock', itemId: entry.itemId, description: item?.description || '(no product)', appQty: entry.quantity, sageQty: hasNumber(item?.sageQty) ? Number(item!.sageQty) : null, sageOnPO: null, difference: null, where, sageBins: item?.sageBins || [] });
@@ -265,7 +266,7 @@ const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin,
           {/* Prefix → location */}
           <div className="px-5 py-4">
             <h3 className="!mb-1 text-base font-semibold text-em-ink">Where Sage bins go</h3>
-            <p className="mb-3 text-sm text-neutral-600">The start of each Sage bin is the building: J-ROW-R → Warehouse J, bin ROW-R. Areas and rooms keep their code as the bin: B7-SH-A → Section B, bin B7-SH-A; R3-SH-H → Section A, bin R3-SH-H. “DEFAULT” means anywhere in that building or area; “OTHER” means anywhere in the facility. Your choices are remembered for next time.</p>
+            <p className="mb-3 text-sm text-neutral-600">The start of each Sage bin is the building: J-ROW-R → J - ROW-R; J-DEFAULT → J - DEFAULT (anywhere in Warehouse J). Areas and rooms keep their code: B7-SH-A → B - B7-SH-A; R3-SH-H → A - R3-SH-H. “OTHER” means anywhere in the facility. Your choices are remembered for next time.</p>
             <div className="overflow-x-auto rounded-md border border-neutral-200">
               <table className="min-w-full text-sm">
                 <thead className="bg-em-page text-left text-xs font-semibold text-neutral-600">

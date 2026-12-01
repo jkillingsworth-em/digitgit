@@ -200,16 +200,16 @@ export function parseSageFile(fileName: string, data: Uint8Array): SageParseResu
 /* ---------- Bins and locations ---------- */
 
 /**
- * Electro-Mech's main locations, as Sage names them. Sage bin codes start with the building letter:
- *   Sections   A (offices), B, D
+ * Electro-Mech's main locations. Sage bin codes start with the building letter:
+ *   Buildings  A (offices), B, D — named by their letter alone
  *   Warehouses C, I, J, K, L
- * A letter followed by a number is an area or room inside that building: B7 = Area B7 in Section B,
- * C2 = C2 in Warehouse C, R3 = Room 3 and S1 = Storage Room 1 (both in Section A).
+ * A letter followed by a number is an area or room inside that building: B7 = Area B7 in building B,
+ * C2 = C2 in Warehouse C, R3 = Room 3 and S1 = Storage Room 1 (both in building A).
  */
 export const SAGE_MAIN_LOCATIONS: { letter: string; name: string }[] = [
-  { letter: 'A', name: 'SECTION A' },
-  { letter: 'B', name: 'SECTION B' },
-  { letter: 'D', name: 'SECTION D' },
+  { letter: 'A', name: 'A' },
+  { letter: 'B', name: 'B' },
+  { letter: 'D', name: 'D' },
   { letter: 'C', name: 'WAREHOUSE C' },
   { letter: 'I', name: 'WAREHOUSE I' },
   { letter: 'J', name: 'WAREHOUSE J' },
@@ -218,21 +218,23 @@ export const SAGE_MAIN_LOCATIONS: { letter: string; name: string }[] = [
 ];
 const MAIN_BY_LETTER = new Map(SAGE_MAIN_LOCATIONS.map(loc => [loc.letter, loc.name]));
 
+/** The bin for "anywhere in this main location". Every on-hand record has at least this bin. */
+export const DEFAULT_BIN = 'DEFAULT';
+
 /** Sage bins that mean "anywhere in this building" rather than a specific shelf. */
 const ANYWHERE = new Set(['DEFAULT', 'OTHER', '']);
 
 /** Main location name for a Sage prefix, or '' when the prefix isn't a place (OTHER, RAW PCB, …). */
 export function suggestedLocationName(prefix: string): string {
-  if (/^[RS]\d+$/.test(prefix)) return MAIN_BY_LETTER.get('A')!; // rooms and storage rooms are in Section A
+  if (/^[RS]\d+$/.test(prefix)) return MAIN_BY_LETTER.get('A')!; // rooms and storage rooms are in building A
   if (/^[A-DIJKL]\d*$/.test(prefix)) return MAIN_BY_LETTER.get(prefix.charAt(0))!;
   return '';
 }
 
 /**
  * Splits a Sage bin into its prefix and the app sub-location.
- * A bare building letter drops off (J-ROW-R → Warehouse J / ROW-R); an area or room keeps its code
- * so it still reads like Sage (B7-SH-A → Section B / B7-SH-A, R3-DEFAULT → Section A / R3).
- * DEFAULT and OTHER mean anywhere in that building or area.
+ * A bare building letter drops off (J-ROW-R → Warehouse J / ROW-R, J-DEFAULT → Warehouse J / DEFAULT);
+ * an area or room keeps its code so it still reads like Sage (B7-SH-A → B / B7-SH-A, R3-DEFAULT → A / R3).
  */
 export function splitBinCode(code: string): SageBin {
   const clean = code.trim().toUpperCase().replace(/\s+/g, ' ');
@@ -241,7 +243,7 @@ export function splitBinCode(code: string): SageBin {
   const rest = dash === -1 ? '' : clean.slice(dash + 1);
   const restIsAnywhere = ANYWHERE.has(rest);
   if (!suggestedLocationName(prefix)) return { code: clean, prefix, subLocation: '' };
-  if (/^[A-Z]$/.test(prefix)) return { code: clean, prefix, subLocation: restIsAnywhere ? '' : rest };
+  if (/^[A-Z]$/.test(prefix)) return { code: clean, prefix, subLocation: restIsAnywhere ? DEFAULT_BIN : rest };
   return { code: clean, prefix, subLocation: restIsAnywhere ? prefix : `${prefix}-${rest}` };
 }
 
@@ -384,4 +386,15 @@ export function buildSageImportPlan(
       return [{ docId: entry.docId || `${line.itemId}_${locationId}`, itemId: line.itemId, locationId, from: current, to: subLocation }];
     }),
   };
+}
+
+/** Short code for a main location: the letter for Sage warehouses (WAREHOUSE J → J), otherwise its name. */
+export function locationCode(locationName: string): string {
+  const name = locationName.trim().toUpperCase();
+  return /^WAREHOUSE ([A-Z])$/.exec(name)?.[1] ?? locationName.trim();
+}
+
+/** How a part's place reads everywhere: "B - DEFAULT", "J - ROW-R". */
+export function binLabel(locationName: string, bin?: string): string {
+  return `${locationCode(locationName)} - ${(bin || '').trim().toUpperCase() || DEFAULT_BIN}`;
 }

@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { binLabel } from '../utils/sageImport';
 import { InventoryItemUI, PrintableLabel } from '../types';
 import { XMarkIcon } from './icons/XMarkIcon';
 import { BarcodeIcon } from './icons/BarcodeIcon';
@@ -156,11 +157,9 @@ const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ item, onClose
                                             <div className="flex justify-between items-start mb-2">
                                                 <div>
                                                     <div className="text-xl font-bold text-neutral-900 leading-none">{locStock.locationName}</div>
-                                                    {locStock.subLocationDetail && (
-                                                        <div className="text-xs font-bold text-black mt-1 bg-neutral-100 inline-block px-1.5 py-0.5 rounded">
-                                                            {locStock.subLocationDetail}
-                                                        </div>
-                                                    )}
+                                                    <div className="text-xs font-bold text-black mt-1 bg-neutral-100 inline-block px-1.5 py-0.5 rounded font-mono">
+                                                        {binLabel(locStock.locationName, locStock.subLocationDetail)}
+                                                    </div>
                                                 </div>
                                                 <div className={`text-2xl font-bold ${item.isLowStock ? 'text-em-red' : 'text-neutral-800'}`}>
                                                     {locStock.quantity}

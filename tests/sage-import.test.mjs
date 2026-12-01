@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { strToU8, zipSync } from 'fflate';
-import { buildSageImportPlan, parseSageFile, splitBinCode, suggestPrefixChoice } from '../utils/sageImport.ts';
+import { binLabel, buildSageImportPlan, parseSageFile, splitBinCode, suggestPrefixChoice } from '../utils/sageImport.ts';
 
 // A tiny workbook shaped like the Sage inventory export (shared strings + numbers, one empty cell).
 const strings = ['Item Code', 'Item Code Description', 'Qty On Hand', 'Qty On PO', 'Bin Location', 'UD F BI N 2', 'UD F BI N 3',
@@ -41,12 +41,18 @@ test('rejects a file without the Sage columns', () => {
   assert.throws(() => parseSageFile('x.csv', strToU8('Part,Count\r\nA,1\r\n')), /Item Code/);
 });
 
+test('bin codes: building letter drops off, J-DEFAULT is bin DEFAULT, areas and rooms keep their code', () => {
+  assert.equal(binLabel('WAREHOUSE J', 'ROW-R'), 'J - ROW-R');
+  assert.equal(binLabel('B', ''), 'B - DEFAULT');
+  assert.equal(binLabel('Test Shelf A', 'x'), 'Test Shelf A - X');
+});
+
 test('bin codes follow the floor plan: building letter drops off, areas and rooms keep their code', () => {
   assert.deepEqual(splitBinCode('j-row-r'), { code: 'J-ROW-R', prefix: 'J', subLocation: 'ROW-R' });
   assert.deepEqual(splitBinCode('B7-SH-A'), { code: 'B7-SH-A', prefix: 'B7', subLocation: 'B7-SH-A' });
   assert.equal(splitBinCode('B7-DEFAULT').subLocation, 'B7');
   assert.equal(splitBinCode('R3-SH-H').subLocation, 'R3-SH-H');
-  assert.equal(splitBinCode('J-DEFAULT').subLocation, '');
+  assert.equal(splitBinCode('J-DEFAULT').subLocation, 'DEFAULT');
   assert.equal(splitBinCode('C3-OTHER').subLocation, 'C3');
   assert.equal(splitBinCode('L-SH-B-1').subLocation, 'SH-B-1');
   for (const notAPlace of ['OTHER', 'RAW PCB', 'DESIGNING']) assert.equal(splitBinCode(notAPlace).subLocation, '');
@@ -54,7 +60,7 @@ test('bin codes follow the floor plan: building letter drops off, areas and room
 
 test('prefixes map to sections and warehouses; rooms and storage rooms are in Section A', () => {
   const none = [];
-  const expect = { J: 'WAREHOUSE J', I: 'WAREHOUSE I', K: 'WAREHOUSE K', L: 'WAREHOUSE L', B: 'SECTION B', B7: 'SECTION B', C2: 'WAREHOUSE C', D: 'SECTION D', A: 'SECTION A', R3: 'SECTION A', S1: 'SECTION A' };
+  const expect = { J: 'WAREHOUSE J', I: 'WAREHOUSE I', K: 'WAREHOUSE K', L: 'WAREHOUSE L', B: 'B', B7: 'B', C2: 'WAREHOUSE C', D: 'D', A: 'A', R3: 'A', S1: 'A' };
   for (const [prefix, name] of Object.entries(expect)) assert.deepEqual(suggestPrefixChoice(prefix, none), { kind: 'new', name }, prefix);
   assert.deepEqual(suggestPrefixChoice('OTHER', none), { kind: 'skip' });
   assert.equal(suggestPrefixChoice('RAW PCB', none), undefined);
@@ -69,7 +75,7 @@ test('import plan adds only missing bins, creates new locations, sets bins, and 
   const choices = {
     J: { kind: 'existing', locationId: 'wh-j' },
     C3: { kind: 'existing', locationId: 'sec-c' },
-    B4: { kind: 'new', name: 'Section B' },
+    B4: { kind: 'new', name: 'b' },
     OTHER: { kind: 'skip' },
   };
   const stock = [
@@ -77,15 +83,15 @@ test('import plan adds only missing bins, creates new locations, sets bins, and 
   ];
   const plan = buildSageImportPlan(lines, locations, choices, new Set(['563-20-1000', '563-20-1055']), stock);
   assert.deepEqual(plan.unplacedPrefixes, ['S1']);
-  assert.deepEqual(plan.newLocations, [{ id: 'section-b', name: 'SECTION B' }]);
+  assert.deepEqual(plan.newLocations, [{ id: 'b', name: 'B' }]);
   assert.deepEqual(plan.addSubLocations, [
-    { locationId: 'section-b', locationName: 'SECTION B', names: ['B4-SH-F'] },
+    { locationId: 'b', locationName: 'B', names: ['B4-SH-F'] },
     { locationId: 'sec-c', locationName: 'WAREHOUSE C', names: ['C3'] },
     { locationId: 'wh-j', locationName: 'WAREHOUSE J', names: ['LOFT-2'] },
   ]);
   assert.deepEqual(plan.itemUpdates.map(u => [u.itemId, u.sageQty, u.sageOnPO]), [['563-20-1000', 1840, 1000], ['563-20-1055', -16, 0]]);
   assert.deepEqual(plan.notInApp.map(l => l.itemId), ['NEW-PART']);
-  assert.deepEqual(plan.prefixMap, { J: 'wh-j', C3: 'sec-c', B4: 'section-b', OTHER: '' });
+  assert.deepEqual(plan.prefixMap, { J: 'wh-j', C3: 'sec-c', B4: 'b', OTHER: '' });
   // 563-20-1055's primary bin is S1-SH-D (unplaced), so no bin change; nothing else has stock in a mapped building.
   assert.deepEqual(plan.binUpdates, []);
   const placed = buildSageImportPlan(lines, locations, { ...choices, S1: { kind: 'existing', locationId: 'wh-j' } }, new Set(['563-20-1055']), stock);

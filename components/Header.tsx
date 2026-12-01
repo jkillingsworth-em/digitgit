@@ -153,24 +153,25 @@ const Header: React.FC<HeaderProps> = ({
                 <button aria-label="Open navigation menu" onClick={onMenuClick} className="flex h-10 w-10 items-center justify-center rounded-md text-em-ink active:bg-neutral-100">
                     <Bars3Icon className="h-6 w-6" />
                 </button>
-                <button onClick={onHomeClick} className="flex min-w-0 flex-1 items-center gap-2 text-left">
+                <button onClick={onHomeClick} className="flex min-w-0 flex-1 items-center gap-2 text-left" aria-label="Electro-Mech Inventory home">
                     <img src="/brand/electro-mech-mark.png" alt="" width={28} height={28} className="h-7 w-7 shrink-0" />
-                    <span className="truncate text-[15px] font-bold text-em-ink">Electro-Mech Inventory</span>
+                    <span className="truncate text-[15px] font-bold text-em-ink">Inventory</span>
                 </button>
                 {viewAsStaff !== undefined && onToggleViewAsStaff && (
                     <button
                         type="button"
                         onClick={onToggleViewAsStaff}
-                        className="h-9 rounded-md px-2.5 text-xs font-semibold text-neutral-600 active:bg-neutral-100"
+                        className="h-8 shrink-0 rounded-full border border-neutral-300 px-2.5 text-xs font-semibold text-neutral-700 active:bg-neutral-100"
+                        title={viewAsStaff ? 'Back to admin view' : 'View as staff (preview)'}
                     >
-                        {viewAsStaff ? 'Admin view' : 'Staff view'}
+                        {viewAsStaff ? 'Staff' : 'Admin'}
                     </button>
                 )}
                 {onSignOut && (
                     <button
                         type="button"
                         onClick={onSignOut}
-                        className="h-9 rounded-md px-2.5 text-xs font-semibold text-neutral-600 active:bg-neutral-100"
+                        className="h-9 shrink-0 rounded-md px-2 text-xs font-semibold text-neutral-600 active:bg-neutral-100"
                         title={userEmail ?? undefined}
                     >
                         Sign out
