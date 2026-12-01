@@ -1,5 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
+import { recordActivity } from '../utils/recordActivity';
+import { describeHierarchyChange } from '../utils/adminLog';
 import { useDb } from '../context/DbContext';
 import { PlusIcon } from './icons/PlusIcon.tsx';
 import { TrashIcon } from './icons/TrashIcon.tsx';
@@ -260,8 +262,11 @@ const CategoryManager: React.FC<CategoryManagerProps> = ({ onBack }) => {
     const saveHierarchy = async (next: any) => {
         try {
             const ref = doc(db, 'settings', 'categoryHierarchy');
+            const before = hierarchy;
             await setDoc(ref, next);
             setHierarchy(next);
+            const changes = describeHierarchyChange(before || {}, next);
+            void recordActivity(db, { kind: 'edit', title: changes.length === 1 ? changes[0] : `Changed ${changes.length} categories`, lines: changes.map(text => ({ text })) });
         } catch (err) {
             console.error('Failed to save hierarchy', err);
         }

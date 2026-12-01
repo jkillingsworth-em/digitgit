@@ -5,6 +5,7 @@ import { useActivity } from '../hooks/useActivity';
 import { buildActivity, timeAgo } from '../utils/activity';
 import { ArrowRightLeftIcon } from './icons/ArrowRightLeftIcon';
 import { CheckIcon } from './icons/CheckIcon';
+import { PencilSquareIcon } from './icons/PencilSquareIcon';
 
 interface RecentActivityProps {
   locations: Location[];
@@ -14,14 +15,14 @@ interface RecentActivityProps {
   emptyText?: string;
 }
 
-/** Moves and cycle counts, newest first. Edits and imports aren't recorded yet. */
-const RecentActivity: React.FC<RecentActivityProps> = ({ locations, itemId, max = 8, emptyText = 'Nothing yet. Moves and counts show up here.' }) => {
+/** Moves, cycle counts and admin changes, newest first. */
+const RecentActivity: React.FC<RecentActivityProps> = ({ locations, itemId, max = 8, emptyText = 'Nothing yet. Moves, counts and changes show up here.' }) => {
   const db = useDb();
-  const { transfers, counts, error } = useActivity(db, { itemId, max: Math.max(max, 20) });
+  const { transfers, counts, adminRecords, error } = useActivity(db, { itemId, max: Math.max(max, 20) });
   const events = useMemo(() => {
     const names = new Map(locations.map(loc => [loc.id, loc.name]));
-    return buildActivity(transfers, counts, id => names.get(id) || id, itemId).slice(0, max);
-  }, [transfers, counts, locations, itemId, max]);
+    return buildActivity(transfers, counts, id => names.get(id) || id, itemId, adminRecords).slice(0, max);
+  }, [transfers, counts, adminRecords, locations, itemId, max]);
 
   if (error) return <p className="px-5 py-4 text-sm text-neutral-500">Activity couldn’t be loaded.</p>;
   if (events.length === 0) return <p className="px-5 py-6 text-center text-sm text-neutral-500">{emptyText}</p>;
@@ -30,8 +31,8 @@ const RecentActivity: React.FC<RecentActivityProps> = ({ locations, itemId, max 
     <ul className="divide-y divide-neutral-200">
       {events.map(event => (
         <li key={event.id} className="flex items-start gap-3 px-5 py-3">
-          <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${event.kind === 'move' ? 'bg-neutral-100 text-em-ink' : event.status === 'pending' ? 'bg-amber-100 text-amber-900' : event.status === 'rejected' ? 'bg-red-50 text-em-red' : 'bg-green-50 text-green-800'}`}>
-            {event.kind === 'move' ? <ArrowRightLeftIcon className="h-4 w-4" /> : <CheckIcon className="h-4 w-4" />}
+          <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${event.kind === 'admin' ? 'bg-red-50 text-em-red' : event.kind === 'move' ? 'bg-neutral-100 text-em-ink' : event.status === 'pending' ? 'bg-amber-100 text-amber-900' : event.status === 'rejected' ? 'bg-red-50 text-em-red' : 'bg-green-50 text-green-800'}`}>
+            {event.kind === 'admin' ? <PencilSquareIcon className="h-4 w-4" /> : event.kind === 'move' ? <ArrowRightLeftIcon className="h-4 w-4" /> : <CheckIcon className="h-4 w-4" />}
           </span>
           <div className="min-w-0 flex-1">
             <div className="truncate font-semibold text-em-ink">{event.title}</div>

@@ -129,3 +129,12 @@ test('only a verified employee or administrator has access', async () => {
   await updateDoc(doc(admin, 'inventory', f.sku), { name: 'Admin edit works' });
   assert.equal((await getDoc(doc(admin, 'inventory', f.sku))).data().name, 'Admin edit works');
 });
+
+test('activity records: admins write them, employees can read but not write, change or delete them', async () => {
+  const ref = doc(collection(admin, 'activity'));
+  await setDoc(ref, { kind: 'edit', title: 'Edited PERM', lines: [{ itemId: 'PERM', text: 'description' }], itemIds: ['PERM'], by: email, at: serverTimestamp() });
+  assert.equal((await getDoc(doc(employee, 'activity', ref.id))).data().title, 'Edited PERM');
+  await denied(setDoc(doc(collection(employee, 'activity')), { kind: 'edit', title: 'Forged', lines: [], itemIds: [], by: email, at: serverTimestamp() }));
+  await denied(updateDoc(doc(employee, 'activity', ref.id), { title: 'Changed' }));
+  await denied(deleteDoc(doc(employee, 'activity', ref.id)));
+});

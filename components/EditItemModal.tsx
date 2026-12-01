@@ -7,6 +7,8 @@ import { PrinterIcon } from './icons/PrinterIcon';
 import MultiSelectDropdown from './MultiSelectDropdown';
 import { doc, getDoc, setDoc } from 'firebase/firestore';
 import { useDb } from '../context/DbContext';
+import { recordActivity } from '../utils/recordActivity';
+import { describeHierarchyChange } from '../utils/adminLog';
 
 interface EditItemModalProps {
     item: InventoryItem;
@@ -344,7 +346,10 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ item, stock, locations, o
             const ref = doc(db, 'settings', 'categoryHierarchy');
             const fresh = await getDoc(ref);
             const current = fresh.exists() && fresh.data() && typeof fresh.data() === 'object' ? fresh.data() : {};
-            await setDoc(ref, mergeHierarchy(current, hierarchy || {}));
+            const merged = mergeHierarchy(current, hierarchy || {});
+            await setDoc(ref, merged);
+            const created = describeHierarchyChange(current, merged).filter(text => text.startsWith('Added'));
+            if (created.length) void recordActivity(db, { kind: 'edit', title: created.length === 1 ? created[0] : `Added ${created.length} categories`, lines: created.map(text => ({ itemId: item.id, text: `${text} (while editing ${item.id})` })) });
         }
         await onEditItem(
             {

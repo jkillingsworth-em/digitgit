@@ -38,3 +38,18 @@ test('names and times', () => {
   assert.equal(timeAgo(new Date('2026-12-01T09:00:00Z'), now), '3 h ago');
   assert.equal(timeAgo(new Date('2026-11-30T10:00:00Z'), now), 'yesterday');
 });
+
+test('admin changes: one line in the feed, per-part lines in a part history', () => {
+  const admin = [
+    { id: 'a1', kind: 'quantity', title: 'Updated 2 quantities', by: 'boss@electro-mech.com', at: new Date('2026-12-01T11:30:00Z'), lineCount: 2,
+      lines: [{ itemId: 'P1', text: 'Quantity J - ROW-R 10 → 12' }, { itemId: 'P3', text: 'Quantity B - DEFAULT 4 → 0' }] },
+    { id: 'a2', kind: 'locations', title: 'Added location D', by: 'boss@electro-mech.com', at: new Date('2026-12-01T08:00:00Z'), lines: [] },
+  ];
+  const feed = buildActivity([], [], name, undefined, admin);
+  assert.deepEqual(feed.map(e => [e.title, e.detail, e.who]), [
+    ['Updated 2 quantities', 'Quantity J - ROW-R 10 → 12 · and 1 more', 'boss'],
+    ['Added location D', '', 'boss'],
+  ]);
+  const part = buildActivity([], [], name, 'P1', admin);
+  assert.deepEqual(part.map(e => [e.title, e.detail]), [['Quantity J - ROW-R 10 → 12', 'Updated 2 quantities']]);
+});

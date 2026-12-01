@@ -21,10 +21,21 @@ export interface CountRecord {
   lines?: { itemId: string; bookQty: number; countedQty: number }[];
 }
 
+/** An admin change from the `activity` collection (edits, adds, imports, location changes…). */
+export interface AdminRecord {
+  id: string;
+  kind?: string;
+  title: string;
+  lines?: { itemId?: string; text: string }[];
+  lineCount?: number;
+  by?: string;
+  at?: { toDate: () => Date } | Date | string | null;
+}
+
 export interface ActivityEvent {
   id: string;
   at: Date;
-  kind: 'move' | 'count';
+  kind: 'move' | 'count' | 'admin';
   who: string;
   title: string;
   detail: string;
@@ -47,8 +58,25 @@ export function buildActivity(
   counts: CountRecord[],
   locationName: (id: string) => string,
   forItemId?: string,
+  adminRecords: AdminRecord[] = [],
 ): ActivityEvent[] {
   const events: ActivityEvent[] = [];
+  adminRecords.forEach(r => {
+    const at = toDate(r.at);
+    if (!at) return;
+    const lines = r.lines || [];
+    if (forItemId) {
+      lines.filter(line => line.itemId === forItemId).forEach((line, i) => {
+        events.push({ id: `admin:${r.id}:${i}`, at, kind: 'admin', who: personName(r.by), title: line.text, detail: r.title });
+      });
+      return;
+    }
+    const total = r.lineCount ?? lines.length;
+    events.push({
+      id: `admin:${r.id}`, at, kind: 'admin', who: personName(r.by), title: r.title,
+      detail: total === 0 ? '' : total === 1 ? (lines[0]?.text === r.title ? '' : lines[0]?.text || '') : `${lines[0]?.text || ''}${total > 1 ? ` · and ${total - 1} more` : ''}`,
+    });
+  });
   transfers.forEach(t => {
     if (forItemId && t.itemId !== forItemId) return;
     const at = toDate(t.createdAt);

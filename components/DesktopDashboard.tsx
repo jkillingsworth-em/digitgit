@@ -252,7 +252,7 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
             <section className="mt-6 overflow-hidden rounded-lg border border-neutral-200 bg-white">
                 <div className="border-b border-neutral-200 px-5 py-4">
                     <h2 className="!mb-0 text-base font-semibold text-em-ink">Recent activity</h2>
-                    <p className="text-[13px] text-neutral-500">Moves and cycle counts, newest first</p>
+                    <p className="text-[13px] text-neutral-500">Moves, counts and changes, newest first</p>
                 </div>
                 <RecentActivity locations={locations} max={8} />
             </section>

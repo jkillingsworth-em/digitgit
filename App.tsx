@@ -20,6 +20,8 @@ import type { Firestore } from 'firebase/firestore';
 import { InventoryItem, Location, PurchaseOrderRecord, Stock, ReportDataItem, PrintableLabel, CycleCountSession, SageImportSettings } from './types';
 import { DEFAULT_BIN, binLabel, planNewParts, type SageImportPlan } from './utils/sageImport';
 import { findBin, knownBins } from './utils/binCodes';
+import { recordActivity } from './utils/recordActivity';
+import { describeItemChanges, describeStockChanges, type AdminActivityLine } from './utils/adminLog';
 import type { LocationSwitchPlan } from './utils/locationSwitch';
 import { useInventoryData } from './hooks/useInventoryData';
 import { assertCountUnchanged } from './utils/cycleCountValidation';
@@ -405,6 +407,9 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
 
   // --- HANDLERS ---
 
+  const locationNameOf = useCallback((id: string) => locations.find(loc => loc.id === id)?.name || id, [locations]);
+  const binTextOf = useCallback((locationId: string, bin?: string) => binLabel(locationNameOf(locationId), bin), [locationNameOf]);
+
   const handleDeleteItem = useCallback(
     async (itemId: string) => {
       try {
@@ -414,6 +419,8 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         const snap = await getDocs(q);
         snap.docs.forEach(d => batch.delete(d.ref));
         await batch.commit();
+        const gone = items.find(i => i.id === itemId);
+        void recordActivity(firestoreDb, { kind: 'delete', title: `Deleted part ${itemId}`, lines: [{ itemId, text: `Deleted ${itemId}${gone?.description ? ` (${gone.description})` : ''} and its stock` }] });
         showToast(`SKU ${itemId} purged.`, 'success');
         setItemToDelete(null);
         setEditModalOpen(false);
@@ -422,7 +429,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         showToast('Deletion failed.', 'error');
       }
     },
-    [showToast, firestoreDb],
+    [showToast, firestoreDb, items],
   );
 
   const handleAddItem = useCallback(
@@ -435,6 +442,9 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
           batch.set(doc(firestoreDb, 'stock', stockItem.docId!), stockItem);
         });
         await batch.commit();
+        const id = item.id.toUpperCase();
+        const placed = stockEntries.map(se => `${binTextOf(se.locationId, se.subLocationDetail)} ${Number(se.quantity).toLocaleString()}`).join(', ');
+        void recordActivity(firestoreDb, { kind: 'add', title: `Added part ${id}`, lines: [{ itemId: id, text: `Added ${id} “${item.description}”${placed ? ` at ${placed}` : ''}` }] });
         setAddItemModalOpen(false);
         setItemToDuplicate(null);
         showToast(`Item added.`, 'success');
@@ -443,7 +453,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         showToast('Failed to add item.', 'error');
       }
     },
-    [showToast, firestoreDb],
+    [showToast, firestoreDb, binTextOf],
   );
 
   // Updated Bulk Edit Handler to support new hierarchy
@@ -593,6 +603,15 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
             tx.set(refs[index], { ...existing, ...entry });
           });
         });
+        void recordActivity(firestoreDb, {
+          kind: 'import',
+          title: `Imported ${newItems.length} ${newItems.length === 1 ? 'part' : 'parts'} from CSV`,
+          lines: newItems.map(item => {
+            const placed = newStock.filter(s => s.itemId.toUpperCase() === item.id.toUpperCase())
+              .map(s => `${binTextOf(s.locationId, s.subLocationDetail)} ${Number(s.quantity).toLocaleString()}`).join(', ');
+            return { itemId: item.id.toUpperCase(), text: `Imported from CSV${placed ? `: ${placed}` : ''}` };
+          }),
+        });
         showToast(`Import processed.`, 'success');
       } catch (e: any) {
         console.error(e);
@@ -600,7 +619,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         throw e;
       }
     },
-    [showToast, firestoreDb, definedCategories, items, locations, stock],
+    [showToast, firestoreDb, definedCategories, items, locations, stock, binTextOf],
   );
 
 
@@ -619,6 +638,8 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
     async (item: InventoryItem, updatedStock: Stock[], expectedItem: InventoryItem, expectedStock: Stock[]) => {
       try {
         await saveItemEdit(firestoreDb, sanitizeInventoryItem(item), updatedStock, expectedItem, expectedStock);
+        const changed = [describeItemChanges(expectedItem, item), ...describeStockChanges(expectedStock, updatedStock, locationNameOf)].filter(Boolean);
+        if (changed.length) void recordActivity(firestoreDb, { kind: 'edit', title: `Edited ${item.id}`, lines: changed.map(text => ({ itemId: item.id, text })) });
         setEditModalOpen(false);
         setItemToEdit(null);
         showToast(`SKU ${item.id} updated.`, 'success');
@@ -626,7 +647,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         showToast(error instanceof Error ? error.message : 'Update failed.', 'error');
         throw error;
       }
-    }, [showToast, firestoreDb],
+    }, [showToast, firestoreDb, locationNameOf],
   );
   const handleMoveStock = useCallback(
     async (itemId: string, from: string, to: string, qty: number, detail?: string) => {
@@ -754,6 +775,16 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
             });
           }
           if (addKind !== 'existing') await batch.commit();
+          const addLines: AdminActivityLine[] = addKind === 'existing'
+            ? rows.filter((row: any) => row?.itemId && Number(row?.quantity) > 0).map((row: any) => ({
+                itemId: String(row.itemId).toUpperCase().trim(),
+                text: `Received ${Number(row.quantity).toLocaleString()} at ${binTextOf(String(row.locationId).toLowerCase().trim(), row.subLocationDetail)}${row.source === 'PO' && row.poNumber ? ` (PO ${String(row.poNumber).toUpperCase()})` : ''}`,
+              }))
+            : rows.filter((row: any) => row?.id && row?.category && row?.locationId).map((row: any) => ({
+                itemId: String(row.id).toUpperCase().trim(),
+                text: `Added ${String(row.id).toUpperCase().trim()} “${row.description || ''}”${row.quantity ? ` with ${Number(row.quantity).toLocaleString()} at ${binTextOf(String(row.locationId).toLowerCase().trim(), row.subLocationDetail)}` : ''}`,
+              }));
+          if (addLines.length) void recordActivity(firestoreDb, { kind: addKind === 'existing' ? 'receive' : 'add', title: addKind === 'existing' ? `Received stock for ${addLines.length} ${addLines.length === 1 ? 'line' : 'lines'}` : `Added ${addLines.length} new ${addLines.length === 1 ? 'part' : 'parts'}`, lines: addLines });
           showToast('Inventory batch processed.', 'success');
         } else if (mode === 'EDIT') {
           if (Array.isArray(payload?.itemChanges)) {
@@ -876,6 +907,19 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
             });
             await batch.commit();
           }
+          const editLines: AdminActivityLine[] = Array.isArray(payload?.itemChanges)
+            ? (payload.itemChanges as Array<Record<string, any>>).map(change => {
+                const originalId = String(change.originalId || '').toUpperCase().trim();
+                const newId = String(change.newId || originalId).toUpperCase().trim();
+                const before = items.find(i => i.id === originalId);
+                return { itemId: newId, text: describeItemChanges(before, { ...change, id: newId, description: change.description?.trim() || before?.description, category: change.category?.trim() || before?.category } as InventoryItem, originalId) };
+              })
+            : (payload.ids as string[]).filter(Boolean).map(id => ({
+                itemId: id,
+                text: describeItemChanges(items.find(i => i.id === id), { id, ...(payload.changes.category ? { category: payload.changes.category } : {}), ...(Array.isArray(payload.changes.subCategory1) ? { subCategory1: payload.changes.subCategory1 } : {}) }),
+              }));
+          const changedLines = editLines.filter(line => line.text);
+          if (changedLines.length) void recordActivity(firestoreDb, { kind: 'edit', title: `Edited ${changedLines.length} ${changedLines.length === 1 ? 'part' : 'parts'}`, lines: changedLines });
           showToast('Bulk item updates saved.', 'success');
         } else if (mode === 'AUDIT') {
           const adjustments = (payload as Array<{ itemId: string; locationId: string; qty: number; subLocationDetail?: string }>).map(entry => ({
@@ -939,6 +983,15 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
               }
             });
           });
+          const qtyLines: AdminActivityLine[] = adjustments.map(entry => {
+            const before = stock.find(s => s.itemId === entry.itemId && s.locationId === entry.locationId && s.source !== 'PO');
+            const bin = entry.subLocationDetail ?? before?.subLocationDetail;
+            const qtyText = `${binTextOf(entry.locationId, bin)} ${Number(before?.quantity || 0).toLocaleString()} → ${entry.quantity.toLocaleString()}`;
+            const binText = before && entry.subLocationDetail !== undefined && (before.subLocationDetail || '').toUpperCase() !== (entry.subLocationDetail || '').toUpperCase()
+              ? ` (bin was ${binTextOf(entry.locationId, before.subLocationDetail)})` : '';
+            return { itemId: entry.itemId, text: `Quantity ${qtyText}${binText}` };
+          });
+          if (qtyLines.length) void recordActivity(firestoreDb, { kind: 'quantity', title: `Updated ${qtyLines.length} ${qtyLines.length === 1 ? 'quantity' : 'quantities'}`, lines: qtyLines });
           showToast('Audit adjustments applied.', 'success');
         } else if (mode === 'MOVE') {
           // Resolve legacy stock document IDs once, then read EVERY affected
@@ -1023,6 +1076,11 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
               }
             });
           });
+          const moveLines: AdminActivityLine[] = transfers.map(t => ({
+            itemId: t.itemId,
+            text: `Moved ${t.qty.toLocaleString()} ${locationNameOf(t.from)} → ${binTextOf(t.to, t.subLocationDetail)}`,
+          }));
+          if (moveLines.length) void recordActivity(firestoreDb, { kind: 'move', title: `Moved ${moveLines.length} ${moveLines.length === 1 ? 'part' : 'parts'} (Inventory management)`, lines: moveLines });
           showToast('Transfers completed.', 'success');
         }
       } catch (err: any) {
@@ -1031,7 +1089,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         throw err;
       }
     },
-    [firestoreDb, stock, items, showToast],
+    [firestoreDb, stock, items, showToast, binTextOf, locationNameOf],
   );
 
   // Employees submit a pending session. Only the privileged approval path changes stock.
@@ -1191,6 +1249,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         : [...locations, { id: canonicalId, ...payload }];
       setLocations(nextLocations);
       await saveLocationOrder(nextLocations.map(loc => loc.id));
+void recordActivity(firestoreDb, { kind: 'locations', title: `Added location ${payload.name}`, lines: [] });
       showToast(`Location ${payload.name} added.`, 'success');
     },
     [firestoreDb, showToast, locations, saveLocationOrder],
@@ -1203,6 +1262,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
       const ref = doc(firestoreDb, 'locations', id);
       await updateDoc(ref, { name: trimmedName.toUpperCase(), subLocationPrompt: prompt.trim() });
       setLocations(prev => prev.map(loc => (loc.id === id ? { ...loc, name: trimmedName.toUpperCase(), subLocationPrompt: prompt.trim() } : loc)));
+void recordActivity(firestoreDb, { kind: 'locations', title: `Updated location ${trimmedName.toUpperCase()}`, lines: [] });
       showToast(`Location ${trimmedName.toUpperCase()} updated.`, 'success');
     },
     [firestoreDb, showToast],
@@ -1216,9 +1276,10 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
       const nextLocations = locations.filter(loc => loc.id !== id);
       setLocations(nextLocations);
       await saveLocationOrder(nextLocations.map(loc => loc.id));
+void recordActivity(firestoreDb, { kind: 'locations', title: `Removed location ${locationNameOf(id)}`, lines: [] });
       showToast('Location removed.', 'success');
     },
-    [firestoreDb, showToast, stock, locations, saveLocationOrder],
+    [firestoreDb, showToast, stock, locations, saveLocationOrder, locationNameOf],
   );
 
   const handleReorderLocationRecord = useCallback(
@@ -1250,9 +1311,10 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
             : loc,
         ),
       );
+void recordActivity(firestoreDb, { kind: 'locations', title: `Added bin ${binTextOf(locationId, trimmed)}`, lines: [] });
       showToast(`Sub-location ${trimmed} added.`, 'success');
     },
-    [firestoreDb, showToast],
+    [firestoreDb, showToast, binTextOf],
   );
 
   const handleRemoveSubLocation = useCallback(
@@ -1268,9 +1330,10 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
             : loc,
         ),
       );
+void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binTextOf(locationId, trimmed)}`, lines: [] });
       showToast(`Removed ${trimmed}.`, 'success');
     },
-    [firestoreDb, showToast],
+    [firestoreDb, showToast, binTextOf],
   );
 
   // Sage check: last upload + how Sage bin prefixes map to app locations.
@@ -1383,9 +1446,15 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
       setLocations(nextLocations);
       if (plan.newLocations.length > 0) await saveLocationOrder(nextLocations.map(loc => loc.id));
       const binCount = plan.addSubLocations.reduce((sum, entry) => sum + entry.names.length, 0);
+      const sageLines: AdminActivityLine[] = [
+        { text: `${plan.itemUpdates.length} parts compared${binCount ? `, ${binCount} bins added` : ''}${plan.newLocations.length ? `, new locations ${plan.newLocations.map(loc => loc.name).join(', ')}` : ''}${setBins && plan.binUpdates.length ? `, ${plan.binUpdates.length} part bins set from Sage` : ''}` },
+        ...(setBins ? plan.binUpdates.map(u => ({ itemId: u.itemId, text: `Bin set from Sage: ${binTextOf(u.locationId, u.from)} → ${binTextOf(u.locationId, u.to)}` })) : []),
+        ...newParts.map(part => ({ itemId: part.itemId, text: `Added from Sage file${part.stock && seedStock ? ` with ${part.stock.quantity.toLocaleString()} at ${binTextOf(part.stock.locationId, part.stock.bin)}` : ''}` })),
+      ];
+      void recordActivity(firestoreDb, { kind: 'sage', title: `Sage upload: ${fileName}${newParts.length ? `, ${newParts.length} new parts` : ''}`, lines: sageLines });
       showToast(`Sage numbers saved for ${plan.itemUpdates.length} parts${binCount ? `, ${binCount} bins added` : ''}${setBins && plan.binUpdates.length ? `, ${plan.binUpdates.length} part bins set` : ''}${newParts.length ? `, ${newParts.length} new parts added` : ''}${plan.newLocations.length ? `, ${plan.newLocations.length} new locations` : ''}.`, 'success');
     },
-    [firestoreDb, locations, sageSettings.prefixMap, saveLocationOrder, showToast],
+    [firestoreDb, locations, sageSettings.prefixMap, saveLocationOrder, showToast, binTextOf],
   );
 
   /** Switches the app's main locations to Sage's: creates, renames, and folds old locations into new ones. */
@@ -1453,6 +1522,16 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         });
         return plan.order.map(id => next.get(id)).filter((loc): loc is Location => Boolean(loc));
       });
+      void recordActivity(firestoreDb, {
+        kind: 'locations',
+        title: `Switched locations to Sage: ${plan.rename.length} renamed, ${plan.merge.length} merged, ${plan.create.length} added`,
+        lines: [
+          ...plan.rename.map(r => ({ text: `Renamed ${r.from} → ${r.to}` })),
+          ...plan.merge.map(m => ({ text: `Merged ${m.fromName} into ${m.toName}` })),
+          ...(plan.create.length ? [{ text: `Added ${plan.create.map(c => c.name).join(', ')}` }] : []),
+          ...(plan.defaultBins.length ? [{ text: `Set DEFAULT on ${plan.defaultBins.length} stock records with no bin` }] : []),
+        ],
+      });
       showToast(`Locations switched to Sage: ${plan.create.length} added, ${plan.rename.length} renamed, ${plan.merge.length} merged.`, 'success');
     },
     [firestoreDb, saveLocationOrder, showToast],
@@ -1490,6 +1569,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
       try {
         const sanitized = sanitizeInventoryItem(item);
         await setDoc(doc(firestoreDb, 'inventory', sanitized.id), sanitized, { merge: true });
+        void recordActivity(firestoreDb, { kind: 'tools', title: `Fixed part ${sanitized.id} (Database tools)`, lines: [{ itemId: sanitized.id, text: 'Fixed invalid fields (Database tools)' }] });
         showToast(`Item ${sanitized.id} normalized.`, 'success');
       } catch (err) {
         console.error(err);
@@ -1505,6 +1585,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
       if (!entry.docId) return;
       try {
         await deleteDoc(doc(firestoreDb, 'stock', entry.docId));
+        void recordActivity(firestoreDb, { kind: 'tools', title: `Removed a stock record for ${entry.itemId}`, lines: [{ itemId: entry.itemId, text: `Removed stock record ${binTextOf(entry.locationId, entry.subLocationDetail)} (${Number(entry.quantity).toLocaleString()}) in Database tools` }] });
         showToast('Stock record removed.', 'success');
       } catch (err) {
         console.error(err);
@@ -1512,7 +1593,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         throw err;
       }
     },
-    [firestoreDb, showToast],
+    [firestoreDb, showToast, binTextOf],
   );
 
   const handlePurgeDatabase = useCallback(async () => {
@@ -1542,6 +1623,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         if (count >= batchLimit) await commit();
       }
       await commit();
+      void recordActivity(firestoreDb, { kind: 'tools', title: 'Wiped all inventory and stock (Database tools)', lines: [] });
       showToast('Database wiped.', 'success');
     } catch (e) {
       console.error(e);

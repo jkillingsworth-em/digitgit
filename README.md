@@ -81,7 +81,9 @@ Saving writes `sageQty`, `sageOnPO`, `sageBins` and `sageAsOf` on each matching 
 
 ## Activity
 
-The home page (desktop and phone) shows recent moves and cycle counts, and each product's details show its own history: who moved it where, and what counts found. It reads the existing `transfers` and `cycleCounts` records; admin edits and imports are not recorded yet.
+The home page (desktop and phone) shows recent moves and cycle counts, and each product's details show its own history: who moved it where, and what counts found. It reads moves (`transfers`), cycle counts (`cycleCounts`) and admin changes (`activity`).
+
+Admin changes are recorded in `activity` as `{ kind, title, lines: [{ itemId?, text }], itemIds, lineCount, by, at }`: product edits (fields, quantities, bins), adds and deletes, Inventory management saves (receive, add, edit, quantity updates, moves), CSV imports, Sage uploads, the location switch, location/bin and category changes, and Database tools fixes. Recording is best effort: it never blocks or undoes the change itself. Staff can read records; only admins write them (`firestore.rules` wildcard; covered by `npm run test:firebase`).
 
 ## Cycle Count mode
 
