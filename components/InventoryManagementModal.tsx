@@ -651,7 +651,15 @@ const InventoryManagementModal: React.FC<InventoryManagementModalProps> = ({
                 });
             }
 
-            sections.get(entry.locationId)!.entries.push({
+            // One row per part per location, like the desktop table: on-hand and on-order records combine.
+            const section = sections.get(entry.locationId)!;
+            const existing = section.entries.find(row => row.item.id === item.id);
+            if (existing) {
+                existing.quantity += entry.quantity;
+                if (!existing.subLocationDetail && entry.subLocationDetail) existing.subLocationDetail = entry.subLocationDetail;
+                return;
+            }
+            section.entries.push({
                 item,
                 quantity: entry.quantity,
                 subLocationDetail: entry.subLocationDetail || '',
