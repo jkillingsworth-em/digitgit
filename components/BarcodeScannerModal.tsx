@@ -12,7 +12,6 @@ interface BarcodeScannerModalProps {
 const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ isOpen, onClose, onScan, zIndexClassName = 'z-50' }) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const [error, setError] = useState('');
-    // We use 'any' here because we are loading the library dynamically to avoid build errors
     const codeReaderRef = useRef<any>(null);
 
     useEffect(() => {
@@ -24,32 +23,15 @@ const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ isOpen, onClo
 
         const initializeScanner = async () => {
             try {
-                // 2. Universal Loader: Check if ZXing is already loaded. 
-                // If not, inject it from a CDN. This bypasses local build issues.
-                if (!(window as any).ZXing) {
-                    await new Promise<void>((resolve, reject) => {
-                        const script = document.createElement('script');
-                        script.src = 'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';
-                        script.async = true;
-                        script.onload = () => resolve();
-                        script.onerror = () => reject(new Error('Failed to load scanning library'));
-                        document.body.appendChild(script);
-                    });
-                }
-
+                // Load the scanner from the app's own bundle (no outside CDN), only when the scanner opens.
+                const ZXing = await import('@zxing/library');
                 if (!isMounted) return;
 
-                const ZXing = (window as any).ZXing;
-                if (!ZXing) {
-                    setError("Scanner library failed to initialize.");
-                    return;
-                }
-
-                // 3. Initialize the reader using the global ZXing object
+                // Initialize the reader
                 const codeReader = new ZXing.BrowserMultiFormatReader();
                 codeReaderRef.current = codeReader;
 
-                // 4. Start decoding from camera
+                // Start decoding from camera
                 if (videoRef.current) {
                     codeReader.decodeFromVideoDevice(
                         undefined, // undefined = use default user-facing camera

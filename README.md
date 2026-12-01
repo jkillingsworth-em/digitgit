@@ -75,6 +75,10 @@ An admin uploads the Sage inventory export (.xlsx or .csv with *Item Code*, *Qty
 
 Saving writes `sageQty`, `sageOnPO`, `sageBins` and `sageAsOf` on each matching product. The page then lists: count differs, negative in Sage, not in Sage yet, negative in app, stock with no product, and missing details. App on hand excludes stock still on order (PO).
 
+## Activity
+
+The home page (desktop and phone) shows recent moves and cycle counts, and each product's details show its own history: who moved it where, and what counts found. It reads the existing `transfers` and `cycleCounts` records; admin edits and imports are not recorded yet.
+
 ## Cycle Count mode
 
 **Admin → Cycle Count** (also on the desktop dashboard Admin Options and Admin Hub).

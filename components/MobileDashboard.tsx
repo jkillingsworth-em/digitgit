@@ -8,6 +8,7 @@ import { CameraIcon } from './icons/CameraIcon';
 import { MagnifyingGlassIcon } from './icons/MagnifyingGlassIcon';
 import { ClockIcon } from './icons/ClockIcon';
 import { XMarkIcon } from './icons/XMarkIcon';
+import RecentActivity from './RecentActivity';
 
 interface MobileDashboardProps {
   onScanClick: () => void;
@@ -167,6 +168,14 @@ const MobileDashboard: React.FC<MobileDashboardProps> = ({
             ))}
           </ul>
         )}
+      </section>
+
+      {/* Recent activity */}
+      <section className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+        <div className="px-4 py-3">
+          <h3 className="!mb-0 text-base font-semibold text-em-ink">Recent activity</h3>
+        </div>
+        <div className="border-t border-neutral-200 [&_li]:px-4"><RecentActivity locations={locations} max={5} /></div>
       </section>
 
       {/* Stock by location */}

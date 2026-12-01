@@ -1,5 +1,7 @@
 
 import React from 'react';
+import RecentActivity from './RecentActivity';
+import type { Location } from '../types';
 import { binLabel } from '../utils/sageImport';
 import { InventoryItemUI, PrintableLabel } from '../types';
 import { XMarkIcon } from './icons/XMarkIcon';
@@ -14,9 +16,11 @@ interface ProductDetailsModalProps {
     onSetFilterCategory: (categories: string[]) => void;
     onEdit?: () => void;
     onMove?: () => void;
+    /** For naming locations in the part's history. */
+    locations?: Location[];
 }
 
-const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ item, onClose, onPrintSpecificLabel, onSetFilterCategory, onEdit, onMove }) => {
+const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ item, onClose, onPrintSpecificLabel, onSetFilterCategory, onEdit, onMove, locations = [] }) => {
     
     const usageList = item.priorUsage?.map(u => ({ year: u.year, value: u.usage })) || [];
     const primarySubCategory = item.subCategory3 || item.subCategory;
@@ -168,7 +172,7 @@ const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ item, onClose
                                             
                                             <div className="pt-3 border-t border-neutral-50 flex justify-between items-end mt-2">
                                                 <div className="text-sm font-bold text-black ">
-                                                    SRC: {locStock.source}
+                                                    {locStock.source === 'PO' ? 'On order' : 'On hand'}
                                                 </div>
                                                 <button 
                                                     onClick={() => onPrintSpecificLabel({ 
@@ -187,6 +191,11 @@ const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ item, onClose
                                         </div>
                                     ))
                                 )}
+                            </div>
+
+                            <h3 className="mt-6 mb-3 text-sm font-bold text-neutral-500">History</h3>
+                            <div className="overflow-hidden rounded-xl border border-neutral-200 bg-white">
+                                <RecentActivity locations={locations} itemId={item.id} max={15} emptyText="No moves or counts recorded for this part yet." />
                             </div>
                         </div>
                     </div>

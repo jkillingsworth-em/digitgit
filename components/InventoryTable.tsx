@@ -1156,7 +1156,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                 selectionMode="multi"
                 facetOrder={view === 'locations' ? 'locations-first' : 'categories-first'}
             />
-            {itemToView && <ProductDetailsModal item={itemToView} onClose={() => setItemToView(null)} onPrintSpecificLabel={onPrintSpecificLabel} onSetFilterCategory={onSetFilterCategories} onEdit={isAdmin ? () => onEditClick(itemToView) : undefined} onMove={() => onMoveClick(itemToView)} />}
+            {itemToView && <ProductDetailsModal item={itemToView} onClose={() => setItemToView(null)} onPrintSpecificLabel={onPrintSpecificLabel} onSetFilterCategory={onSetFilterCategories} onEdit={isAdmin ? () => onEditClick(itemToView) : undefined} onMove={() => onMoveClick(itemToView)} locations={locations} />}
 
             {activeActionItem && (
                 <div className="fixed inset-0 z-[90] flex items-end md:items-center justify-center p-3">
