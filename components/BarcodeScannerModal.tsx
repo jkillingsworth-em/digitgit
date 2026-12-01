@@ -12,7 +12,6 @@ interface BarcodeScannerModalProps {
 const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ isOpen, onClose, onScan, zIndexClassName = 'z-50' }) => {
     const videoRef = useRef<HTMLVideoElement>(null);
     const [error, setError] = useState('');
-    // We use 'any' here because we are loading the library dynamically to avoid build errors
     const codeReaderRef = useRef<any>(null);
 
     useEffect(() => {
@@ -24,32 +23,15 @@ const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ isOpen, onClo
 
         const initializeScanner = async () => {
             try {
-                // 2. Universal Loader: Check if ZXing is already loaded. 
-                // If not, inject it from a CDN. This bypasses local build issues.
-                if (!(window as any).ZXing) {
-                    await new Promise<void>((resolve, reject) => {
-                        const script = document.createElement('script');
-                        script.src = 'https://unpkg.com/@zxing/library@0.21.3/umd/index.min.js';
-                        script.async = true;
-                        script.onload = () => resolve();
-                        script.onerror = () => reject(new Error('Failed to load scanning library'));
-                        document.body.appendChild(script);
-                    });
-                }
-
+                // Load the scanner from the app's own bundle (no outside CDN), only when the scanner opens.
+                const ZXing = await import('@zxing/library');
                 if (!isMounted) return;
 
-                const ZXing = (window as any).ZXing;
-                if (!ZXing) {
-                    setError("Scanner library failed to initialize.");
-                    return;
-                }
-
-                // 3. Initialize the reader using the global ZXing object
+                // Initialize the reader
                 const codeReader = new ZXing.BrowserMultiFormatReader();
                 codeReaderRef.current = codeReader;
 
-                // 4. Start decoding from camera
+                // Start decoding from camera
                 if (videoRef.current) {
                     codeReader.decodeFromVideoDevice(
                         undefined, // undefined = use default user-facing camera
@@ -115,7 +97,7 @@ const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ isOpen, onClo
             <div className="bg-white rounded-lg shadow-xl max-w-lg w-full overflow-hidden">
                 {/* Header */}
                 <div className="flex justify-between items-center p-4 border-b">
-                    <h2 id="modal-title" className="text-lg font-semibold text-gray-900">Scan Barcode</h2>
+                    <h2 id="modal-title" className="text-lg font-semibold text-neutral-900">Scan a barcode</h2>
                     <button 
                         type="button" 
                         onClick={onClose} 
@@ -127,7 +109,7 @@ const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ isOpen, onClo
                 </div>
 
                 {/* Body */}
-                <div className="p-4 bg-gray-50">
+                <div className="p-4 bg-neutral-50">
                     <div className="relative w-full aspect-video bg-black rounded-lg overflow-hidden shadow-inner">
                         {/* CRITICAL FIX FOR IOS: 
                             playsInline and muted prevent the video from going full-screen 
@@ -153,9 +135,23 @@ const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ isOpen, onClo
                     )}
 
                     {/* Instruction Text */}
-                    <p className="text-xs text-black mt-4 text-center uppercase tracking-wide font-medium">
+                    <p className="text-xs text-black mt-4 text-center tracking-wide font-medium">
                         Position the barcode inside the red box
                     </p>
+
+                    {/* Typed code, or a handheld USB scanner (it types the code and presses Enter) */}
+                    <form
+                        className="mt-4 flex gap-2"
+                        onSubmit={event => {
+                            event.preventDefault();
+                            const value = new FormData(event.currentTarget).get('code');
+                            if (typeof value === 'string' && value.trim()) onScan(value.trim());
+                        }}
+                    >
+                        <label className="sr-only" htmlFor="scanner-typed-code">Or type the code</label>
+                        <input id="scanner-typed-code" name="code" autoComplete="off" autoCapitalize="characters" placeholder="Or type the code (part or bin)" className="form-control min-w-0 flex-1" />
+                        <button type="submit" className="h-11 shrink-0 rounded-md bg-em-ink px-4 text-sm font-semibold text-white">Go</button>
+                    </form>
                 </div>
             </div>
         </div>

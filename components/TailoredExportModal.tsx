@@ -6,20 +6,22 @@ import { DocumentChartBarIcon } from './icons/DocumentChartBarIcon';
 interface TailoredExportModalProps {
     onClose: () => void;
     onExport: (fields: string[]) => void;
+    /** Render as a card on the Import / export page instead of a pop-up. */
+    embedded?: boolean;
 }
 
-const TailoredExportModal: React.FC<TailoredExportModalProps> = ({ onClose, onExport }) => {
+const TailoredExportModal: React.FC<TailoredExportModalProps> = ({ onClose, onExport, embedded = false }) => {
     const [selectedFields, setSelectedFields] = useState<Set<string>>(new Set(['category']));
 
     const optionalFields = [
-        { id: 'category', label: 'Item Category' },
-        { id: 'subCategory', label: 'Sub-Category' },
-        { id: 'price', label: 'Unit Price' },
-        { id: 'usage_2025', label: '2025 Usage Data' },
-        { id: 'usage_2024', label: '2024 Usage Data' },
-        { id: 'usage_2023', label: '2023 Usage Data' },
-        { id: 'usage_2022', label: '2022 Usage Data' },
-        { id: 'usage_2021', label: '2021 Usage Data' },
+        { id: 'category', label: 'Category' },
+        { id: 'subCategory', label: 'Sub-category' },
+        { id: 'price', label: 'Unit price' },
+        { id: 'usage_2025', label: '2025 usage' },
+        { id: 'usage_2024', label: '2024 usage' },
+        { id: 'usage_2023', label: '2023 usage' },
+        { id: 'usage_2022', label: '2022 usage' },
+        { id: 'usage_2021', label: '2021 usage' },
     ];
 
     const toggleField = (id: string) => {
@@ -29,57 +31,46 @@ const TailoredExportModal: React.FC<TailoredExportModalProps> = ({ onClose, onEx
         setSelectedFields(next);
     };
 
-    return (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[60] p-4">
-            <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden animate-fade-in-down">
-                <div className="bg-white p-6 text-black flex justify-between items-center border-b border-gray-100">
-                    <h2 className="text-xl font-black uppercase tracking-tight flex items-center gap-3 text-black">
-                        <DocumentChartBarIcon className="w-6 h-6 text-em-red" />
-                        Smart Export
-                    </h2>
-                    <button onClick={onClose} className="bg-em-red text-white p-1 rounded-md hover:bg-red-700 transition-colors shadow-sm">
-                        <XMarkIcon className="w-6 h-6 text-white"/>
+    const card = (
+        <div className={embedded ? 'overflow-hidden rounded-lg border border-neutral-200 bg-white' : 'bg-white rounded-2xl shadow-2xl max-w-lg w-full overflow-hidden animate-fade-in-down'}>
+            <div className="flex items-center justify-between border-b border-neutral-200 px-6 py-4">
+                <h2 className="!mb-0 flex items-center gap-2 text-lg font-bold text-em-ink">
+                    <DocumentChartBarIcon className="h-5 w-5 text-em-red" />
+                    Export inventory to CSV
+                </h2>
+                {!embedded && (
+                    <button onClick={onClose} aria-label="Close" className="rounded-md p-1 text-neutral-500 hover:bg-neutral-100">
+                        <XMarkIcon className="h-6 w-6" />
                     </button>
+                )}
+            </div>
+            <div className="p-6">
+                <p className="mb-5 text-[15px] text-neutral-600">
+                    One row per part per location. Item code, description, location, on hand or on order, and quantity are always included. Pick any extra columns:
+                </p>
+                <div className="grid grid-cols-2 gap-2.5">
+                    {optionalFields.map(field => {
+                        const on = selectedFields.has(field.id);
+                        return (
+                            <label key={field.id} className={`!mb-0 flex cursor-pointer items-center gap-2.5 rounded-md border px-3 py-2.5 text-sm font-semibold ${on ? 'border-em-red bg-red-50 text-em-ink' : 'border-neutral-200 bg-white text-neutral-700'}`}>
+                                <input type="checkbox" checked={on} onChange={() => toggleField(field.id)} className="h-4 w-4 rounded border-neutral-300" />
+                                {field.label}
+                            </label>
+                        );
+                    })}
                 </div>
-                
-                <div className="p-8">
-                    <p className="text-sm text-black font-medium mb-6">
-                        Select which optional fields you wish to include in your Smart CSV manifest. ID, Description, Location, and Quantity are always included.
-                    </p>
-
-                    <div className="grid grid-cols-2 gap-3">
-                        {optionalFields.map(field => (
-                            <button
-                                key={field.id}
-                                onClick={() => toggleField(field.id)}
-                                className={`
-                                    p-4 rounded-xl border-2 text-left transition-all
-                                    ${selectedFields.has(field.id) 
-                                        ? 'bg-red-50 border-em-red text-em-red' 
-                                        : 'bg-white border-gray-100 text-gray-700 grayscale'}
-                                `}
-                            >
-                                <div className="text-xs font-black uppercase">{field.label}</div>
-                                <div className="text-[9px] font-bold mt-1 opacity-60">
-                                    {selectedFields.has(field.id) ? 'INCLUDED' : 'OMITTED'}
-                                </div>
-                            </button>
-                        ))}
-                    </div>
-                </div>
-
-                <div className="bg-gray-50 p-6 flex justify-end gap-3 border-t border-gray-100">
-                    <button onClick={onClose} className="px-6 py-3 text-xs font-black text-gray-700 hover:text-gray-900 uppercase">Cancel</button>
-                    <button 
-                        onClick={() => onExport(Array.from(selectedFields))}
-                        className="px-8 py-3 bg-em-red text-white text-xs font-black rounded-lg shadow-lg hover:bg-red-700 transition-colors uppercase"
-                    >
-                        Generate Smart CSV
-                    </button>
-                </div>
+            </div>
+            <div className="flex justify-end gap-3 border-t border-neutral-200 bg-em-page px-6 py-4">
+                {!embedded && <button onClick={onClose} className="h-11 rounded-md border border-neutral-300 bg-white px-4 text-sm font-semibold text-em-ink">Cancel</button>}
+                <button onClick={() => onExport(Array.from(selectedFields))} className="h-11 rounded-md bg-em-red px-5 text-sm font-semibold text-white hover:bg-em-red-dark">
+                    Download CSV
+                </button>
             </div>
         </div>
     );
+
+    if (embedded) return card;
+    return <div className="fixed inset-0 z-[100] flex items-center justify-center bg-black/50 p-4">{card}</div>;
 };
 
 export default TailoredExportModal;

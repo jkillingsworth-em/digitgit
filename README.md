@@ -55,29 +55,41 @@ Client Auth alone does **not** lock down data. Paste the sample rules from [`fir
 
 These rules are **not** auto-deployed by this repo. Until you publish them, the database may still be readable/writable without Auth.
 
-## Exceptions dashboard
+## Sage check
 
-**Admin → Exceptions** (also on the desktop dashboard Admin Options and Admin Hub).
+**Operations → Sage check.** digitgit remains the **floor system of record**; Sage numbers are only compared, never copied over app quantities.
 
-digitgit remains the **floor system of record**. The Exceptions view compares in-memory floor stock to the SAGE snapshot fields on each item (`sageQty`, `sageAsOf`) and flags data-health issues — no new Firestore collections.
+An admin uploads the Sage inventory export (.xlsx or .csv with *Item Code*, *Qty On Hand*, *Qty On PO*, *Bin Location* and the *UDF BIN* columns). Before anything is saved, the page shows:
 
-| Type | Meaning |
-| --- | --- |
-| `sage_variance` | Floor qty ≠ SAGE qty (sorted by absolute delta) |
-| `missing_sage` | Floor qty &gt; 0 but no SAGE qty |
-| `sage_without_floor` | SAGE qty &gt; 0 but floor qty is 0 |
-| `negative_stock` | Any stock row with quantity &lt; 0 |
-| `orphan_stock` | Stock row whose item id is not in items |
-| `incomplete_item` | Missing description or category |
+- **Where Sage bins go.** Main locations match Sage: buildings A (offices), B and D (named by letter), and Warehouses C, I, J, K and L. Places read as `<letter> - <bin>`: `J-ROW-R` → `J - ROW-R`; `J-DEFAULT` → `J - DEFAULT` (anywhere in Warehouse J); areas and rooms keep their code (`B7-SH-A` → `B - B7-SH-A`, `C2-DEFAULT` → `C - C2`; rooms `R#` and Storage Room `S1` are in A). `OTHER` = anywhere in the facility (left out). Choices are saved in `settings/sageImport.prefixMap`.
+- **Every part has a bin.** On-hand stock always has at least `DEFAULT`; new products, moves and imports fill it in when left blank.
+- **Set bins from Sage (optional).** Sets a part's bin to Sage's "Bin Location" where the app already has that part in the same building.
+- **Bins to add.** Bins the app doesn't have yet are added as sub-locations.
+- **Not in the app.** Parts in the file with no product. Optionally add them (Sage description and numbers, no category yet), and optionally start them with Sage's on-hand quantity in their Sage bin (skipped for OTHER, unplaced bins and zero/negative quantities). Existing parts' quantities are never changed.
 
-Floor qty = sum of `stock.quantity` for that item across all locations (`wh-c`, `wh-k`, `wh-j`, `prod`, `inspect`, etc.).
+**Switching to Sage locations (one time).** Until all eight Sage locations exist, the page offers a switch: each Google Sheet-era location is mapped to a Sage location (WH-C, WH-J, WH-K → Warehouses C, J, K; PROD → B). Records with no bin get `DEFAULT`. The first one mapped to a Sage name is renamed in place (stock stays put); others have their stock folded in (quantities added, one bin kept per part) and are removed. Pending cycle counts at a merged location block the switch.
 
+**Count the differences.** Tick parts on Sage check and choose *Count these*: the cycle count opens with exactly those parts listed (zero book included, so found stock is recorded) and the location where most of them are. Once the count is approved, matching parts drop off the list.
+
+**Bin labels and scanning.** Print labels → *Bin labels* prints one label per bin; the barcode is the Sage-style code (`J-ROW-R`, `B-DEFAULT`, `B7-SH-A`) so Sage's own labels scan too. Scanning a bin opens what's in it; *Scan bin* in the Move dialog fills in the destination. The scanner also takes a typed code or a USB scanner.
+
+Saving writes `sageQty`, `sageOnPO`, `sageBins` and `sageAsOf` on each matching product. The page then lists: count differs, negative in Sage, not in Sage yet, negative in app, stock with no product, and missing details. App on hand excludes stock still on order (PO).
+
+## Categories and Locations pages
+
+**Locations** opens an overview: a card per location (units, parts, low stock, last approved count; *Count overdue* after 30 days) and the selected location's bins with their main category. From there: move stock, open the parts list (whole location or one bin), start a count, or print its bin labels. **Categories** opens a column browser (main category → sub 1 → sub 2 → sub 3) with the parts under the selection; *No category* collects unfiled parts. Picking a bin or category, or searching, opens the grouped parts list as before. Both are browse-only; admins get a *Manage* button.
+
+## Activity
+
+The home page (desktop and phone) shows recent moves and cycle counts, and each product's details show its own history: who moved it where, and what counts found. It reads moves (`transfers`), cycle counts (`cycleCounts`) and admin changes (`activity`).
+
+Admin changes are recorded in `activity` as `{ kind, title, lines: [{ itemId?, text }], itemIds, lineCount, by, at }`: product edits (fields, quantities, bins), adds and deletes, Inventory management saves (receive, add, edit, quantity updates, moves), CSV imports, Sage uploads, the location switch, location/bin and category changes, and Database tools fixes. Recording is best effort: it never blocks or undoes the change itself. Staff can read records; only admins write them (`firestore.rules` wildcard; covered by `npm run test:firebase`).
 
 ## Cycle Count mode
 
 **Admin → Cycle Count** (also on the desktop dashboard Admin Options and Admin Hub).
 
-Floor-friendly workflow for counting one location at a time. digitgit remains the **floor system of record**; after posting, push warehouse quantities to the EM sheet separately via **Sync EM Sheet**.
+Floor-friendly workflow for counting one location at a time. digitgit remains the **floor system of record**.
 
 ### How to run a count
 
@@ -125,42 +137,3 @@ AUDIT mode in Inventory Management is unchanged.
 
 Existing **Standard** CSV import (ID / DESCRIPTION / CATEGORY / LOCATION / SOURCE) is unchanged.
 
-## Live Google Sheets sync (EM Digit Inventory)
-
-digitgit is the **floor system of record** for warehouse counts.
-
-The **app** is the source of truth for product **category** (and other identity/master fields such as description and color). Sheets Pull does not overwrite those. The Google Sheet remains a digit **qty** mirror (plus SAGE / 3-year avg reference values on Pull).
-
-| Direction | What syncs |
-| --- | --- |
-| **Pull** (Sheet → Firebase) | **Only** `sageQty` (+ `sageAsOf` when present) and `threeYearAvg` on existing items. Brand-new sheet SKUs get a minimal create (id/name/description; category left empty for the app to assign). **Does not** overwrite category, description, color, or stock. The live sheet has no category column today — the **app owns category**. |
-| **Push** (Firebase → Sheet) | Floor stock quantities into sheet warehouse columns only (matched by item code). Does **not** write categories. |
-
-### Warehouse mapping
-
-| digitgit location id | Sheet column |
-| --- | --- |
-| `wh-c` | C WAREHOUSE |
-| `wh-k` | K WAREHOUSE |
-| `wh-j` | J WAREHOUSE |
-| `prod` | PRODUCTION SHELF |
-
-### Google Cloud setup
-
-1. In [Google Cloud Console](https://console.cloud.google.com/), enable the **Google Sheets API** for your project.
-2. Create an **OAuth 2.0 Client ID** of type **Web application**.
-3. Add **Authorized JavaScript origins**:
-   - `http://localhost:3000` (local Vite)
-   - `https://digitgit.vercel.app` (production)
-4. Copy the client ID into `.env.local` (see [.env.example](.env.example)):
-
-```bash
-VITE_GOOGLE_CLIENT_ID=your-client-id.apps.googleusercontent.com
-# optional override
-VITE_EM_DIGIT_SHEET_ID=1sBtdqpGCWXTUd9KTKT5nF5mbG_r8KSIICvFlzizTbmw
-```
-
-5. Restart `npm run dev` after changing env vars.
-6. In the app: **Admin → Sync EM Sheet** (or the dashboard **Sync EM Sheet** tile) → **Connect Google** → Pull / Push / Sync both.
-
-The browser uses Google Identity Services (token client) plus the Sheets API v4 REST endpoints. No service-account secret is stored in the app; the signed-in Google user must have access to the spreadsheet.
