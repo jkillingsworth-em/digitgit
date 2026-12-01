@@ -69,6 +69,8 @@ An admin uploads the Sage inventory export (.xlsx or .csv with *Item Code*, *Qty
 
 **Switching to Sage locations (one time).** Until all eight Sage locations exist, the page offers a switch: each Google Sheet-era location is mapped to a Sage location (WH-C, WH-J, WH-K → Warehouses C, J, K; PROD → B). Records with no bin get `DEFAULT`. The first one mapped to a Sage name is renamed in place (stock stays put); others have their stock folded in (quantities added, one bin kept per part) and are removed. Pending cycle counts at a merged location block the switch.
 
+**Count the differences.** Tick parts on Sage check and choose *Count these*: the cycle count opens with exactly those parts listed (zero book included, so found stock is recorded) and the location where most of them are. Once the count is approved, matching parts drop off the list.
+
 Saving writes `sageQty`, `sageOnPO`, `sageBins` and `sageAsOf` on each matching product. The page then lists: count differs, negative in Sage, not in Sage yet, negative in app, stock with no product, and missing details. App on hand excludes stock still on order (PO).
 
 ## Cycle Count mode

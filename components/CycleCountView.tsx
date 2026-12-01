@@ -34,6 +34,9 @@ interface CycleCountViewProps {
   isAdmin: boolean;
   onApprove: (sessionId: string) => Promise<void>;
   onReject: (sessionId: string) => Promise<void>;
+  /** Parts picked on Sage check: count exactly these (zero book included) instead of everything at the location. */
+  preset?: { itemIds: string[]; locationId?: string };
+  onClearPreset?: () => void;
 }
 
 interface CountRow {
@@ -70,9 +73,11 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
   isAdmin,
   onApprove,
   onReject,
+  preset,
+  onClearPreset,
 }) => {
   const [step, setStep] = useState<Step>('setup');
-  const [locationId, setLocationId] = useState('');
+  const [locationId, setLocationId] = useState(preset?.locationId || '');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [setupSearch, setSetupSearch] = useState('');
   const [blindMode, setBlindMode] = useState(true);
@@ -151,7 +156,10 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
 
     let candidates: InventoryItem[];
 
-    if (cat) {
+    if (preset && preset.itemIds.length > 0) {
+      const wanted = new Set(preset.itemIds);
+      candidates = items.filter(i => wanted.has(i.id));
+    } else if (cat) {
       candidates = items.filter(i => (i.category || '').trim() === cat);
     } else {
       const idsWithStock = new Set(
@@ -176,7 +184,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
         existingSubLocation: existingSubLocation(stock, i.id, locId),
       }))
       .sort((a, b) => a.itemId.localeCompare(b.itemId));
-  }, [items, stock, locationId, categoryFilter, setupSearch]);
+  }, [items, stock, locationId, categoryFilter, setupSearch, preset]);
 
   const enteredItemIds = useMemo(
     () => Object.keys(counts).filter(id => counts[id] !== undefined),
@@ -390,6 +398,15 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
       {/* SETUP */}
       {step === 'setup' && (
         <div className="space-y-6">
+          {preset && preset.itemIds.length > 0 && (
+            <div className="flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
+              <span className="min-w-0 flex-1">
+                <b className="font-semibold">Counting {preset.itemIds.length} {preset.itemIds.length === 1 ? 'part' : 'parts'} picked on Sage check.</b>{' '}
+                They’re all listed, even where the app shows none here, so anything you find gets recorded. Count each location they might be in.
+              </span>
+              {onClearPreset && <button type="button" onClick={onClearPreset} className="shrink-0 font-semibold underline">Count normally</button>}
+            </div>
+          )}
           <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm space-y-4">
             <label className="block space-y-2">
               <span className="text-xs font-bold text-neutral-500">Location (required)</span>
@@ -405,7 +422,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
               </select>
             </label>
 
-            <label className="block space-y-2">
+            {!(preset && preset.itemIds.length > 0) && <label className="block space-y-2">
               <span className="text-xs font-bold text-neutral-500">Category (optional)</span>
               <select
                 className="w-full rounded-xl border border-neutral-300 bg-white px-4 py-3 text-base font-medium text-neutral-900"
@@ -420,7 +437,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
               <p className="text-xs text-neutral-500 font-medium">
                 With a category, every SKU in that category is listed (including zero book) so you can record found stock.
               </p>
-            </label>
+            </label>}
 
             <label className="block space-y-2">
               <span className="text-xs font-bold text-neutral-500">Search filter (optional)</span>
@@ -464,7 +481,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
             {locationId && (
               <div className="rounded-xl bg-amber-50 border border-amber-200 px-4 py-3 text-sm font-medium text-amber-900">
                 Preview: <span className="font-bold">{countRows.length}</span> SKU{countRows.length === 1 ? '' : 's'} ready to count
-                {categoryFilter ? ` in ${categoryFilter}` : ' with stock'} at <span className="font-bold">{locationName}</span>
+                {preset && preset.itemIds.length > 0 ? ' from Sage check' : categoryFilter ? ` in ${categoryFilter}` : ' with stock'} at <span className="font-bold">{locationName}</span>
               </div>
             )}
           </section>

@@ -3,6 +3,7 @@ import type { InventoryItem, Location, SageImportSettings, Stock } from '../type
 import {
   binLabel,
   buildSageImportPlan,
+  splitBinCode,
   planNewParts,
   parseSageFile,
   summarizePrefixes,
@@ -111,6 +112,8 @@ interface SageCheckProps {
   onSwitchLocations: (plan: LocationSwitchPlan) => Promise<void>;
   onBack: () => void;
   onSelectItem?: (itemId: string) => void;
+  /** Starts a cycle count for these parts, at the suggested location. */
+  onCountParts?: (itemIds: string[], locationId?: string) => void;
 }
 
 const todayIso = () => {
@@ -127,7 +130,7 @@ const formatDate = (iso?: string) => {
 const NEW_LOCATION = '__new__';
 const SKIP = '__skip__';
 
-const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin, sageSettings, onImport, onSwitchLocations, onBack, onSelectItem }) => {
+const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin, sageSettings, onImport, onSwitchLocations, onBack, onSelectItem, onCountParts }) => {
   const rows = useMemo(() => computeSageCheck(items, stock, locations), [items, stock, locations]);
   const counts = useMemo(() => {
     const map = new Map<SageIssue, number>();
@@ -137,6 +140,31 @@ const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin,
   const [activeIssue, setActiveIssue] = useState<SageIssue | 'all'>('all');
   const visibleRows = activeIssue === 'all' ? rows : rows.filter(row => row.issue === activeIssue);
   const [showNotInApp, setShowNotInApp] = useState(false);
+
+  // Parts ticked for a cycle count (orphan stock has no product to count).
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const countable = (row: SageCheckRow) => row.issue !== 'orphan_stock';
+  const visibleIds = Array.from(new Set(visibleRows.filter(countable).map(row => row.itemId)));
+  const allVisiblePicked = visibleIds.length > 0 && visibleIds.every(id => picked.has(id));
+  const togglePick = (itemId: string) => setPicked(prev => {
+    const next = new Set(prev);
+    if (next.has(itemId)) next.delete(itemId); else next.add(itemId);
+    return next;
+  });
+  /** Where most of the picked parts are: the app location holding the most of each, else its Sage bin's location. */
+  const suggestedCountLocation = () => {
+    const votes = new Map<string, number>();
+    picked.forEach(itemId => {
+      const here = stock.filter(s => s.itemId === itemId && s.source !== 'PO' && s.quantity > 0).sort((a, b) => b.quantity - a.quantity)[0];
+      let locationId = here?.locationId;
+      if (!locationId) {
+        const primary = items.find(i => i.id === itemId)?.sageBins?.[0];
+        if (primary) locationId = sageSettings.prefixMap?.[splitBinCode(primary).prefix] || undefined;
+      }
+      if (locationId) votes.set(locationId, (votes.get(locationId) || 0) + 1);
+    });
+    return Array.from(votes.entries()).sort((a, b) => b[1] - a[1])[0]?.[0];
+  };
 
   // Upload review state
   const fileInput = useRef<HTMLInputElement>(null);
@@ -415,6 +443,19 @@ const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin,
         ))}
       </div>
 
+      {onCountParts && rows.length > 0 && (
+        <div className="flex flex-wrap items-center gap-3 rounded-lg border border-neutral-200 bg-white px-4 py-3">
+          <span className="text-sm text-neutral-600">{picked.size > 0 ? <><b className="font-semibold text-em-ink">{picked.size}</b> {picked.size === 1 ? 'part' : 'parts'} picked</> : 'Tick parts to count them on the floor.'}</span>
+          <button type="button" onClick={() => setPicked(prev => { const next = new Set(prev); visibleIds.forEach(id => allVisiblePicked ? next.delete(id) : next.add(id)); return next; })} className="h-9 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold text-em-ink hover:bg-neutral-50">
+            {allVisiblePicked ? 'Untick this list' : `Tick this list (${visibleIds.length})`}
+          </button>
+          {picked.size > 0 && <button type="button" onClick={() => setPicked(new Set())} className="text-sm font-semibold text-neutral-600 hover:text-em-ink">Clear</button>}
+          <button type="button" disabled={picked.size === 0} onClick={() => onCountParts(Array.from(picked), suggestedCountLocation())} className="ml-auto h-10 rounded-md bg-em-red px-4 text-sm font-semibold text-white hover:bg-em-red-dark disabled:opacity-40">
+            Count these{picked.size > 0 ? ` (${picked.size})` : ''}
+          </button>
+        </div>
+      )}
+
       {rows.length === 0 ? (
         <div className="flex items-center gap-3 rounded-lg border border-green-200 bg-green-50 px-5 py-4 text-green-900">
           <CheckIcon className="h-5 w-5" />
@@ -425,6 +466,7 @@ const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin,
           <table className="min-w-full text-sm">
             <thead className="bg-em-page text-left text-xs font-semibold text-neutral-600">
               <tr>
+                {onCountParts && <th className="w-10 py-3 pl-4"><span className="sr-only">Pick to count</span></th>}
                 <th className="px-4 py-3">Item code</th>
                 <th className="px-4 py-3">Description</th>
                 <th className="px-4 py-3 text-right">App on hand</th>
@@ -442,6 +484,11 @@ const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin,
                 const clickable = Boolean(onSelectItem) && row.issue !== 'orphan_stock';
                 return (
                   <tr key={row.key} onClick={clickable ? () => onSelectItem!(row.itemId) : undefined} className={clickable ? 'cursor-pointer hover:bg-neutral-50' : undefined}>
+                    {onCountParts && (
+                      <td className="py-3 pl-4" onClick={event => event.stopPropagation()}>
+                        {countable(row) && <input type="checkbox" aria-label={`Pick ${row.itemId} to count`} checked={picked.has(row.itemId)} onChange={() => togglePick(row.itemId)} className="h-4 w-4 rounded border-neutral-300" />}
+                      </td>
+                    )}
                     <td className="whitespace-nowrap px-4 py-3 font-mono text-[13px] text-em-ink">{row.itemId}</td>
                     <td className="max-w-[280px] px-4 py-3 font-semibold text-em-ink">{row.description}</td>
                     <td className="px-4 py-3 text-right tabular-nums">{row.appQty.toLocaleString()}</td>

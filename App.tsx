@@ -1271,6 +1271,11 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
 
   // Sage check: last upload + how Sage bin prefixes map to app locations.
   const [sageSettings, setSageSettings] = useState<SageImportSettings>({});
+  // Parts picked on Sage check to count; cleared when leaving the count page.
+  const [countPreset, setCountPreset] = useState<{ itemIds: string[]; locationId?: string } | undefined>();
+  useEffect(() => {
+    if (currentView !== 'cycle-count') setCountPreset(undefined);
+  }, [currentView]);
   useEffect(() => onSnapshot(
     doc(firestoreDb, 'settings', 'sageImport'),
     snapshot => setSageSettings((snapshot.data() as SageImportSettings) || {}),
@@ -1939,6 +1944,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
                     isAdmin={isAdmin}
                     sageSettings={sageSettings}
                     onImport={handleSageImport}
+                    onCountParts={(itemIds, locationId) => { setCountPreset({ itemIds, locationId }); setCurrentView('cycle-count'); }}
                     onSwitchLocations={handleLocationSwitch}
                     onBack={() => setCurrentView('dashboard')}
                     onSelectItem={isAdmin ? id => {
@@ -1962,6 +1968,9 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
                     isAdmin={isAdmin}
                     onApprove={id => handleReviewCycleCount(id, true)}
                     onReject={id => handleReviewCycleCount(id, false)}
+                    preset={countPreset}
+                    onClearPreset={() => setCountPreset(undefined)}
+                    key={countPreset ? countPreset.itemIds.join(',') : 'normal'}
                   />
                 </Suspense>
               ) : (
