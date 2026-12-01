@@ -1,5 +1,7 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { knownBins } from '../utils/binCodes';
+import { binLabel } from '../utils/sageImport';
 import { XMarkIcon } from './icons/XMarkIcon';
 import { InventoryItem, Stock, Location, PrintableLabel } from '../types';
 import { PlusIcon } from './icons/PlusIcon';
@@ -19,7 +21,9 @@ interface GenerateBarcodeSheetModalProps {
     zIndexClassName?: string;
 }
 
-type PrintType = 'selected' | 'category' | 'location' | 'search';
+type PrintType = 'selected' | 'category' | 'location' | 'search' | 'bins';
+
+const TYPE_LABELS: Record<PrintType, string> = { search: 'Search', selected: 'Selected', category: 'Category', location: 'Location', bins: 'Bin labels' };
 
 const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ onClose, onGenerate, items, stock, locations, selectedItemIds, initialPrintType = 'search', zIndexClassName }) => {
     const [printType, setPrintType] = useState<PrintType>(initialPrintType);
@@ -44,6 +48,12 @@ const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ o
         return items.filter(i => itemIds.has(i.id)).sort((a, b) => a.description.localeCompare(b.description));
     }, [selectedLocation, stock, items, printType]);
 
+    // Bins in the selected location (saved bins, bins in use, and DEFAULT)
+    const binsInLocation = useMemo(() => {
+        if (!selectedLocation || printType !== 'bins') return [];
+        return knownBins(locations, stock).filter(b => b.locationId === selectedLocation);
+    }, [selectedLocation, locations, stock, printType]);
+
     // Locations that have items of the currently selected category
     const locationsForCategory = useMemo(() => {
         if (!selectedCategory || printType !== 'category') return [];
@@ -65,6 +75,12 @@ const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ o
             setSubsetSelection(new Set(itemsInLocation.map(i => i.id)));
         }
     }, [itemsInLocation, printType]);
+
+    useEffect(() => {
+        if (printType === 'bins' && binsInLocation.length > 0) {
+            setSubsetSelection(new Set(binsInLocation.map(b => b.barcode)));
+        }
+    }, [binsInLocation, printType]);
 
     useEffect(() => {
         if (printType === 'category' && locationsForCategory.length > 0) {
@@ -152,6 +168,15 @@ const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ o
                 });
                 break;
 
+            case 'bins':
+                if (!selectedLocation) return alert('Select a location.');
+                if (subsetSelection.size === 0) return alert('Select at least one bin.');
+                // The barcode is the Sage-style bin code; the big text reads like the app ("J - ROW-R").
+                binsInLocation.filter(b => subsetSelection.has(b.barcode)).forEach(b => {
+                    labels.push({ itemId: b.barcode, description: binLabel(b.locationName, b.bin), locationName: b.locationName });
+                });
+                break;
+
             case 'search':
                 manualQueue.forEach(item => {
                     const itemStock = stock.filter(s => s.itemId === item.id);
@@ -181,7 +206,7 @@ const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ o
                 <div className="modal-header border-b border-neutral-100 bg-white p-6">
                     <h2 className="text-xl font-bold text-neutral-900 tracking-tight flex items-center gap-3">
                         <BarcodeIcon className="w-6 h-6 text-em-red" />
-                        Label Batching Hub
+                        Print labels
                     </h2>
                     <button type="button" onClick={onClose} className="bg-em-red text-white p-1 rounded-md hover:bg-red-700 transition-colors shadow-sm">
                         <XMarkIcon className="w-6 h-6" />
@@ -191,14 +216,14 @@ const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ o
                 <div className="modal-body overflow-y-auto space-y-6 p-6">
                     <div>
                         <label className="text-xs font-bold text-neutral-700 mb-3">Select method</label>
-                        <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                            {(['search', 'selected', 'category', 'location'] as PrintType[]).map(t => (
+                        <div className="grid grid-cols-2 sm:grid-cols-5 gap-2">
+                            {(['search', 'selected', 'category', 'location', 'bins'] as PrintType[]).map(t => (
                                 <button 
                                     key={t}
                                     onClick={() => setPrintType(t)}
                                     className={`py-3 px-1 text-xs font-bold rounded border-2 transition-all ${printType === t ? 'border-em-red bg-red-50 text-em-red' : 'border-neutral-100 text-neutral-700 hover:border-neutral-200'}`}
                                 >
-                                    {t}
+                                    {TYPE_LABELS[t]}
                                 </button>
                             ))}
                         </div>
@@ -274,7 +299,7 @@ const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ o
                                 {selectedCategory && locationsForCategory.length > 0 && (
                                     <div className="border rounded-lg border-neutral-200 bg-white overflow-hidden flex flex-col max-h-64">
                                         <div className="bg-neutral-100 p-3 border-b border-neutral-200 flex items-center cursor-pointer hover:bg-neutral-200 transition-colors" onClick={() => toggleAllSubset(locationsForCategory.map(l => l.id))}>
-                                            <div className={`w-5 h-5 rounded border border-neutral-400 bg-white flex items-center justify-center ${subsetSelection.size === locationsForCategory.length ? 'bg-em-red border-em-red' : ''}`}>
+                                            <div className={`w-5 h-5 rounded border flex items-center justify-center ${subsetSelection.size === locationsForCategory.length ? 'bg-em-red border-em-red' : 'bg-white border-neutral-400'}`}>
                                                 {subsetSelection.size === locationsForCategory.length && <CheckIcon className="w-3 h-3 text-white" />}
                                             </div>
                                             <span className="ml-3 text-xs font-bold text-neutral-700">Select all locations</span>
@@ -297,6 +322,40 @@ const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ o
                             </div>
                         )}
 
+                        {printType === 'bins' && (
+                            <div className="space-y-4">
+                                <p className="text-sm text-neutral-600">One label per shelf or bin. Scanning it in the app opens that bin, or fills it in when moving stock.</p>
+                                <div>
+                                    <label className="text-xs font-bold text-black mb-2">Location</label>
+                                    <select value={selectedLocation} onChange={e => setSelectedLocation(e.target.value)} className="form-control h-12">
+                                        <option value="" disabled>Choose...</option>
+                                        {locations.map(l => <option key={l.id} value={l.id}>{l.name}</option>)}
+                                    </select>
+                                </div>
+                                {selectedLocation && binsInLocation.length > 0 && (
+                                    <div className="border rounded-lg border-neutral-200 bg-white overflow-hidden flex flex-col max-h-64">
+                                        <div className="bg-neutral-100 p-3 border-b border-neutral-200 flex items-center cursor-pointer hover:bg-neutral-200 transition-colors" onClick={() => toggleAllSubset(binsInLocation.map(b => b.barcode))}>
+                                            <div className={`w-5 h-5 rounded border flex items-center justify-center ${subsetSelection.size === binsInLocation.length ? 'bg-em-red border-em-red' : 'bg-white border-neutral-400'}`}>
+                                                {subsetSelection.size === binsInLocation.length && <CheckIcon className="w-3 h-3 text-white" />}
+                                            </div>
+                                            <span className="ml-3 text-xs font-bold text-neutral-700">Select all bins ({binsInLocation.length})</span>
+                                        </div>
+                                        <div className="overflow-y-auto p-2 space-y-1">
+                                            {binsInLocation.map(b => (
+                                                <div key={b.barcode} className="flex items-center p-2 hover:bg-neutral-50 rounded cursor-pointer" onClick={() => toggleSubset(b.barcode)}>
+                                                    <div className={`w-5 h-5 rounded border border-neutral-300 flex items-center justify-center transition-colors shrink-0 ${subsetSelection.has(b.barcode) ? 'bg-em-red border-em-red' : 'bg-white'}`}>
+                                                        {subsetSelection.has(b.barcode) && <CheckIcon className="w-3 h-3 text-white" />}
+                                                    </div>
+                                                    <span className="ml-3 text-sm font-bold text-neutral-900">{binLabel(b.locationName, b.bin)}</span>
+                                                    <span className="ml-auto font-mono text-xs text-neutral-500">{b.barcode}</span>
+                                                </div>
+                                            ))}
+                                        </div>
+                                    </div>
+                                )}
+                            </div>
+                        )}
+
                         {printType === 'location' && (
                             <div className="space-y-4">
                                 <div>
@@ -309,7 +368,7 @@ const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ o
                                 {selectedLocation && itemsInLocation.length > 0 && (
                                     <div className="border rounded-lg border-neutral-200 bg-white overflow-hidden flex flex-col max-h-64">
                                         <div className="bg-neutral-100 p-3 border-b border-neutral-200 flex items-center cursor-pointer hover:bg-neutral-200 transition-colors" onClick={() => toggleAllSubset(itemsInLocation.map(i => i.id))}>
-                                            <div className={`w-5 h-5 rounded border border-neutral-400 bg-white flex items-center justify-center ${subsetSelection.size === itemsInLocation.length ? 'bg-em-red border-em-red' : ''}`}>
+                                            <div className={`w-5 h-5 rounded border flex items-center justify-center ${subsetSelection.size === itemsInLocation.length ? 'bg-em-red border-em-red' : 'bg-white border-neutral-400'}`}>
                                                 {subsetSelection.size === itemsInLocation.length && <CheckIcon className="w-3 h-3 text-white" />}
                                             </div>
                                             <span className="ml-3 text-xs font-bold text-neutral-700">SELECT ALL PRODUCTS ({itemsInLocation.length})</span>

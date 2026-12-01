@@ -18,7 +18,8 @@ import {
 } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import { InventoryItem, Location, PurchaseOrderRecord, Stock, ReportDataItem, PrintableLabel, CycleCountSession, SageImportSettings } from './types';
-import { DEFAULT_BIN, planNewParts, type SageImportPlan } from './utils/sageImport';
+import { DEFAULT_BIN, binLabel, planNewParts, type SageImportPlan } from './utils/sageImport';
+import { findBin, knownBins } from './utils/binCodes';
 import type { LocationSwitchPlan } from './utils/locationSwitch';
 import { useInventoryData } from './hooks/useInventoryData';
 import { assertCountUnchanged } from './utils/cycleCountValidation';
@@ -2087,12 +2088,23 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
               isOpen={isScannerOpen}
               onClose={() => setScannerOpen(false)}
               onScan={res => {
-                const it = items.find(i => i.id === res);
+                const code = res.trim().toUpperCase();
+                const it = items.find(i => i.id.toUpperCase() === code);
+                const bin = it ? undefined : findBin(code, knownBins(locations, stock));
                 if (it) {
                   setItemToMove(it);
                   setMoveModalOpen(true);
+                } else if (bin) {
+                  // A bin label: show what's in that bin.
+                  clearNavigationTree();
+                  setFilterCategories([]);
+                  setFilterLowStock(false);
+                  setFilterLocations([bin.locationId]);
+                  setSearchQuery(bin.bin);
+                  setCurrentView('locations');
+                  showToast(`Showing ${binLabel(bin.locationName, bin.bin)}.`, 'success');
                 } else {
-                  showToast('SKU Not Found.', 'error');
+                  showToast(`No part or bin matches ${code}.`, 'error');
                 }
                 setScannerOpen(false);
               }}

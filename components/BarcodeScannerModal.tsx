@@ -115,7 +115,7 @@ const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ isOpen, onClo
             <div className="bg-white rounded-lg shadow-xl max-w-lg w-full overflow-hidden">
                 {/* Header */}
                 <div className="flex justify-between items-center p-4 border-b">
-                    <h2 id="modal-title" className="text-lg font-semibold text-neutral-900">Scan Barcode</h2>
+                    <h2 id="modal-title" className="text-lg font-semibold text-neutral-900">Scan a barcode</h2>
                     <button 
                         type="button" 
                         onClick={onClose} 
@@ -156,6 +156,20 @@ const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ isOpen, onClo
                     <p className="text-xs text-black mt-4 text-center tracking-wide font-medium">
                         Position the barcode inside the red box
                     </p>
+
+                    {/* Typed code, or a handheld USB scanner (it types the code and presses Enter) */}
+                    <form
+                        className="mt-4 flex gap-2"
+                        onSubmit={event => {
+                            event.preventDefault();
+                            const value = new FormData(event.currentTarget).get('code');
+                            if (typeof value === 'string' && value.trim()) onScan(value.trim());
+                        }}
+                    >
+                        <label className="sr-only" htmlFor="scanner-typed-code">Or type the code</label>
+                        <input id="scanner-typed-code" name="code" autoComplete="off" autoCapitalize="characters" placeholder="Or type the code (part or bin)" className="form-control min-w-0 flex-1" />
+                        <button type="submit" className="h-11 shrink-0 rounded-md bg-em-ink px-4 text-sm font-semibold text-white">Go</button>
+                    </form>
                 </div>
             </div>
         </div>

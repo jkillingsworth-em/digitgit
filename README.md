@@ -71,6 +71,8 @@ An admin uploads the Sage inventory export (.xlsx or .csv with *Item Code*, *Qty
 
 **Count the differences.** Tick parts on Sage check and choose *Count these*: the cycle count opens with exactly those parts listed (zero book included, so found stock is recorded) and the location where most of them are. Once the count is approved, matching parts drop off the list.
 
+**Bin labels and scanning.** Print labels → *Bin labels* prints one label per bin; the barcode is the Sage-style code (`J-ROW-R`, `B-DEFAULT`, `B7-SH-A`) so Sage's own labels scan too. Scanning a bin opens what's in it; *Scan bin* in the Move dialog fills in the destination. The scanner also takes a typed code or a USB scanner.
+
 Saving writes `sageQty`, `sageOnPO`, `sageBins` and `sageAsOf` on each matching product. The page then lists: count differs, negative in Sage, not in Sage yet, negative in app, stock with no product, and missing details. App on hand excludes stock still on order (PO).
 
 ## Cycle Count mode
