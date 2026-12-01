@@ -6,7 +6,6 @@ import { CameraIcon } from './icons/CameraIcon';
 import { CheckIcon } from './icons/CheckIcon';
 import { ArrowDownTrayIcon } from './icons/ArrowDownTrayIcon';
 import { PrinterIcon } from './icons/PrinterIcon';
-import { MagnifyingGlassIcon } from './icons/MagnifyingGlassIcon';
 
 interface DesktopDashboardProps {
     items: InventoryItem[];
@@ -140,13 +139,12 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
                 <form onSubmit={submitSearch} className="mt-5 flex max-w-4xl gap-3" role="search">
                     <label className="relative flex-1 !mb-0">
                         <span className="sr-only">Search inventory</span>
-                        <MagnifyingGlassIcon className="pointer-events-none absolute left-4 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-500" />
                         <input
                             type="search"
                             value={query}
                             onChange={e => setQuery(e.target.value)}
                             placeholder="Part number, description or location…"
-                            className="h-14 w-full rounded-lg border-0 pl-12 pr-4 text-base shadow-lg focus:outline-none focus:ring-4 focus:ring-white/40"
+                            className="h-14 w-full rounded-lg border-0 px-4 text-base shadow-lg focus:outline-none focus:ring-4 focus:ring-white/40"
                         />
                     </label>
                     <button type="submit" className="h-14 rounded-lg border border-white/60 px-5 text-[15px] font-semibold text-white hover:bg-white/10">

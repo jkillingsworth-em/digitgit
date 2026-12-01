@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import type { InventoryItem, Location, Stock } from '../types';
 import { NO_CATEGORY, childrenOf, itemsInPath } from '../utils/browse';
 import { locationCode } from '../utils/sageImport';
-import { MagnifyingGlassIcon } from './icons/MagnifyingGlassIcon';
 import { TagIcon } from './icons/TagIcon';
 import { PencilSquareIcon } from './icons/PencilSquareIcon';
 
@@ -108,8 +107,7 @@ const CategoriesPage: React.FC<CategoriesPageProps> = ({ items, stock, locations
           <div className="relative md:w-72">
             <label className="relative !mb-0 block">
               <span className="sr-only">Find a category</span>
-              <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
-              <input type="search" value={find} onChange={e => setFind(e.target.value)} placeholder="Find a category…" className="form-control h-10 !pl-9" />
+              <input type="search" value={find} onChange={e => setFind(e.target.value)} placeholder="Find a category…" className="form-control h-10" />
             </label>
             {matches.length > 0 && (
               <ul className="absolute left-0 right-0 top-full z-20 mt-1 overflow-hidden rounded-md border border-neutral-200 bg-white shadow-lg">

@@ -6,7 +6,6 @@ import { XMarkIcon } from './icons/XMarkIcon';
 import { InventoryItem, Stock, Location, PrintableLabel } from '../types';
 import { PlusIcon } from './icons/PlusIcon';
 import { TrashIcon } from './icons/TrashIcon';
-import { MagnifyingGlassIcon } from './icons/MagnifyingGlassIcon';
 import { BarcodeIcon } from './icons/BarcodeIcon';
 import { CheckIcon } from './icons/CheckIcon';
 
@@ -234,10 +233,9 @@ const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ o
                         {printType === 'search' && (
                             <div className="space-y-4">
                                 <div className="relative">
-                                    <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-neutral-700" />
                                     <input 
                                         type="text" 
-                                        className="form-control pl-10 h-12" 
+                                        className="form-control h-12" 
                                         placeholder="Search SKU or name..." 
                                         value={searchQuery} 
                                         onChange={e => setSearchQuery(e.target.value)}

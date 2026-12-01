@@ -4,7 +4,6 @@ import { useDb } from '../context/DbContext';
 import { useActivity } from '../hooks/useActivity';
 import { summarizeLocations } from '../utils/browse';
 import { binLabel, locationCode } from '../utils/sageImport';
-import { MagnifyingGlassIcon } from './icons/MagnifyingGlassIcon';
 import { ArrowRightLeftIcon } from './icons/ArrowRightLeftIcon';
 import { CheckIcon } from './icons/CheckIcon';
 import { PrinterIcon } from './icons/PrinterIcon';
@@ -93,8 +92,7 @@ const LocationsPage: React.FC<LocationsPageProps> = ({ items, stock, locations, 
         <div className="space-y-4">
           <label className="relative !mb-0 block">
             <span className="sr-only">Search locations and bins</span>
-            <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-500" />
-            <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search a location or bin, e.g. J - ROW-R" className="form-control !pl-10" />
+            <input type="search" value={query} onChange={e => setQuery(e.target.value)} placeholder="Search a location or bin, e.g. J - ROW-R" className="form-control" />
           </label>
           {visible.length === 0 && <p className="rounded-lg border border-neutral-200 bg-white px-5 py-8 text-center text-sm text-neutral-500">No location or bin matches “{query.trim()}”.</p>}
           <div className="grid gap-4 sm:grid-cols-2">

@@ -1009,7 +1009,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
     return (
         <div className="relative inventory-workspace">
             <div className="flex gap-2 border-b border-neutral-200 p-4 md:hidden">
-              <label className="relative flex-1 !mb-0"><span className="sr-only">Search inventory</span><MagnifyingGlassIcon className="absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-500" /><input ref={searchInput} type="search" className="form-control !pl-10 !text-base" placeholder="Search product, SKU, or location" value={searchQuery} onChange={e => onSearchChange(e.target.value)} /></label>
+              <label className="relative flex-1 !mb-0"><span className="sr-only">Search inventory</span><input ref={searchInput} type="search" className="form-control !text-base" placeholder="Search product, SKU, or location" value={searchQuery} onChange={e => onSearchChange(e.target.value)} /></label>
               <button onClick={onScanClick} className="min-h-11 rounded-xl bg-em-red px-4 font-semibold text-white">Scan</button>
             </div>
                 <div className="md:hidden pt-4 pb-3 px-4 bg-gradient-to-b from-white to-neutral-50 border-b border-neutral-100">

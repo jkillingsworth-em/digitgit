@@ -10,7 +10,6 @@ import { db } from '../firebase';
 import type { CycleCountLine, CycleCountSession, InventoryItem, Location, Stock } from '../types';
 import { MapPinIcon } from './icons/MapPinIcon';
 import { CheckIcon } from './icons/CheckIcon';
-import { MagnifyingGlassIcon } from './icons/MagnifyingGlassIcon';
 import { ClockIcon } from './icons/ClockIcon';
 import { ExclamationTriangleIcon } from './icons/ExclamationTriangleIcon';
 
@@ -576,10 +575,9 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
         <div className="space-y-4">
           <form onSubmit={handleJump} className="sticky top-[72px] z-30 rounded-2xl border border-neutral-200 bg-white/95 backdrop-blur p-3 shadow-sm flex gap-2">
             <div className="relative flex-1">
-              <MagnifyingGlassIcon className="absolute left-3 top-1/2 -translate-y-1/2 w-5 h-5 text-neutral-400" />
               <input
                 type="text"
-                className="w-full rounded-xl border border-neutral-300 pl-10 pr-3 py-3 text-base font-bold tracking-wide"
+                className="w-full rounded-xl border border-neutral-300 px-4 py-3 text-base font-bold tracking-wide"
                 placeholder="Scan / paste SKU to jump…"
                 value={jumpQuery}
                 onChange={e => setJumpQuery(e.target.value)}

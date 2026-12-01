@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Bars3Icon } from './icons/Bars3Icon';
-import { MagnifyingGlassIcon } from './icons/MagnifyingGlassIcon';
 import { CameraIcon } from './icons/CameraIcon';
 
 interface HeaderProps {
@@ -82,7 +81,6 @@ const Header: React.FC<HeaderProps> = ({
                 {showSearch && (
                     <label className="relative !mb-0 block w-full max-w-md">
                         <span className="sr-only">Search inventory</span>
-                        <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-neutral-500" />
                         <input
                             ref={searchInputRef}
                             type="search"
@@ -90,7 +88,7 @@ const Header: React.FC<HeaderProps> = ({
                             onChange={event => (onSearchChange ? onSearchChange(event.target.value) : onSearchClick())}
                             onFocus={() => { if (!onSearchChange) onSearchClick(); }}
                             placeholder="Search parts, descriptions or locations…"
-                            className="h-10 w-full rounded-md border border-neutral-300 bg-em-page pl-9 pr-3 text-sm text-em-ink placeholder:text-neutral-500 hover:border-neutral-400 focus:bg-white"
+                            className="h-10 w-full rounded-md border border-neutral-300 bg-em-page px-3 text-sm text-em-ink placeholder:text-neutral-500 hover:border-neutral-400 focus:bg-white"
                         />
                     </label>
                 )}

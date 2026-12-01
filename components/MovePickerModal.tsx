@@ -2,7 +2,6 @@ import React, { useMemo, useState } from 'react';
 import type { InventoryItem, Stock } from '../types';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { XMarkIcon } from './icons/XMarkIcon';
-import { MagnifyingGlassIcon } from './icons/MagnifyingGlassIcon';
 import { ArrowRightLeftIcon } from './icons/ArrowRightLeftIcon';
 
 interface MovePickerModalProps {
@@ -50,7 +49,6 @@ const MovePickerModal: React.FC<MovePickerModalProps> = ({ items, stock, onClose
         <div className="border-b border-neutral-200 p-4">
           <label className="relative !mb-0 block">
             <span className="sr-only">Search parts</span>
-            <MagnifyingGlassIcon className="pointer-events-none absolute left-3 top-1/2 h-5 w-5 -translate-y-1/2 text-neutral-500" />
             <input
               data-initial-focus
               autoFocus
@@ -59,7 +57,7 @@ const MovePickerModal: React.FC<MovePickerModalProps> = ({ items, stock, onClose
               onChange={event => setQuery(event.target.value)}
               onKeyDown={event => { if (event.key === 'Enter' && results.length === 1) onPick(results[0]); }}
               placeholder="Item code or description…"
-              className="form-control !pl-10 !text-base"
+              className="form-control !text-base"
             />
           </label>
         </div>
