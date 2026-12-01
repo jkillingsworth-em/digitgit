@@ -77,6 +77,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
   onClearPreset,
 }) => {
   const [step, setStep] = useState<Step>('setup');
+  const [tab, setTab] = useState<'count' | 'approval' | 'history'>('count');
   const [locationId, setLocationId] = useState(preset?.locationId || '');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [setupSearch, setSetupSearch] = useState('');
@@ -108,7 +109,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
   const loadRecent = useCallback(async () => {
     try {
       setRecentError(null);
-      const q = query(collection(db, 'cycleCounts'), orderBy('completedAt', 'desc'), limit(5));
+      const q = query(collection(db, 'cycleCounts'), orderBy('completedAt', 'desc'), limit(25));
       const snap = await getDocs(q);
       const rows: CycleCountSession[] = snap.docs.map(d => {
         const data = d.data() as Partial<CycleCountSession>;
@@ -126,14 +127,11 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
         };
       });
       setRecentSessions(rows);
-      if (isAdmin) {
-        setPendingSessions(rows.filter(row => row.status === 'pending'));
-        // Pending queue must not be limited to the five most recent sessions.
-        const pendingSnap = await getDocs(query(collection(db, 'cycleCounts')));
-        setPendingSessions(pendingSnap.docs.filter(d => d.data().status === 'pending').map(d => ({
-          ...(d.data() as CycleCountSession), id: d.id,
-        })));
-      }
+      // Everyone sees what's waiting (staff read-only); the queue isn't limited to recent sessions.
+      const pendingSnap = await getDocs(query(collection(db, 'cycleCounts')));
+      setPendingSessions(pendingSnap.docs.filter(d => d.data().status === 'pending').map(d => ({
+        ...(d.data() as CycleCountSession), id: d.id,
+      })).sort((a, b) => (b.completedAt || '').localeCompare(a.completedAt || '')));
     } catch (err: any) {
       console.warn('Failed to load recent cycle counts', err);
       setRecentError(err?.message || 'Could not load recent cycle counts.');
@@ -145,7 +143,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
     if (step === 'setup') {
       void loadRecent();
     }
-  }, [step, loadRecent]);
+  }, [step, tab, loadRecent]);
 
   const countRows: CountRow[] = useMemo(() => {
     if (!locationId) return [];
@@ -356,13 +354,17 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
           </span>
         </div>
         <h1 className="text-3xl md:text-4xl font-bold text-neutral-900">
-          {step === 'setup' && 'Start a physical count'}
+          {tab === 'approval' && step === 'setup' && 'Counts awaiting approval'}
+          {tab === 'history' && step === 'setup' && 'Count history'}
+          {tab === 'count' && step === 'setup' && 'Start a physical count'}
           {step === 'count' && `Counting · ${locationName}`}
           {step === 'review' && 'Review your count'}
           {step === 'done' && 'Waiting for approval'}
         </h1>
         <p className="text-sm text-neutral-600 font-medium">
-          {step === 'setup' && 'Pick a location, optional filters, then count on the floor. Blind mode hides book qty while counting.'}
+          {tab === 'approval' && step === 'setup' && (isAdmin ? 'Approve a count to update inventory, or reject it to leave inventory unchanged.' : 'Counts stay here until an administrator approves or rejects them.')}
+          {tab === 'history' && step === 'setup' && 'The last 25 counts and what happened to them.'}
+          {tab === 'count' && step === 'setup' && 'Pick a location, optional filters, then count on the floor. Blind mode hides book qty while counting.'}
           {step === 'count' && (blindMode ? 'Blind count — book quantities hidden.' : 'Open count — book quantities visible (supervisor).')}
           {step === 'review' && 'Review counts before submitting them for administrator approval. Stock will not change yet.'}
           {step === 'done' && 'Submitted for administrator approval. Inventory quantities have not changed.'}
@@ -371,32 +373,73 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
 
       {actionError && <div role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-bold text-red-800">{actionError}</div>}
 
-      {isAdmin && step === 'setup' && (
-        <section className="rounded-2xl border border-amber-200 bg-white p-5 space-y-3" aria-label="Pending cycle count approvals">
-          <h2 className="text-lg font-bold text-neutral-900">Waiting for approval ({pendingSessions.length})</h2>
-          {pendingSessions.length === 0 && <p className="text-sm text-neutral-500">No counts awaiting approval.</p>}
-          {pendingSessions.map(session => (
-            <div key={session.id} className="border rounded-xl p-4 space-y-2">
-              <p className="font-bold">{session.locationId} · {session.countedBy} · {session.completedAt}</p>
-              <p className="text-xs text-neutral-600">{session.lines?.length || 0} counted items. Inventory is unchanged until approval. Review quantities before approving.</p>
-              <div className="max-h-48 overflow-auto text-xs">
-                {(session.lines || []).map(line => (
-                  <div key={line.itemId} className="flex justify-between border-b py-1">
-                    <span>{line.itemId}</span><span>Book {line.bookQty} / Count {line.countedQty}</span>
-                  </div>
-                ))}
-              </div>
-              <div className="flex gap-3">
-                <button type="button" disabled={Boolean(reviewingId)} onClick={() => void handleReview(session.id, 'approve')} className="rounded bg-emerald-700 text-white px-3 py-2 disabled:opacity-50">Approve & update inventory</button>
-                <button type="button" disabled={Boolean(reviewingId)} onClick={() => void handleReview(session.id, 'reject')} className="rounded border px-3 py-2 disabled:opacity-50">Reject</button>
-              </div>
-            </div>
+      {(step === 'setup' || step === 'done') && (
+        <div className="flex gap-1 border-b border-neutral-200" role="tablist" aria-label="Cycle count">
+          {([
+            ['count', 'Count'],
+            ['approval', `Awaiting approval${pendingSessions.length ? ` (${pendingSessions.length})` : ''}`],
+            ['history', 'History'],
+          ] as const).map(([id, label]) => (
+            <button
+              key={id}
+              type="button"
+              role="tab"
+              aria-selected={tab === id}
+              onClick={() => { setTab(id); if (step === 'done' && id !== 'count') resetForAnother(); }}
+              className={`-mb-px border-b-2 px-3 py-2.5 text-sm font-semibold ${tab === id ? 'border-em-red text-em-ink' : 'border-transparent text-neutral-500 hover:text-em-ink'}`}
+            >
+              {label}
+            </button>
           ))}
+        </div>
+      )}
+
+      {tab === 'approval' && step === 'setup' && (
+        <section className="space-y-3" aria-label="Counts awaiting approval">
+          {pendingSessions.length === 0 && <p className="rounded-lg border border-neutral-200 bg-white px-5 py-8 text-center text-sm text-neutral-500">Nothing is waiting for approval.</p>}
+          {pendingSessions.map(session => {
+            const lines = session.lines || [];
+            const differences = lines.filter(line => line.countedQty !== line.bookQty).length;
+            return (
+              <div key={session.id} className="overflow-hidden rounded-lg border border-amber-200 bg-white">
+                <div className="flex flex-wrap items-baseline justify-between gap-2 border-b border-amber-100 bg-amber-50 px-4 py-3">
+                  <div className="font-semibold text-em-ink">{locLabel(session.locationId)} · {lines.length} {lines.length === 1 ? 'part' : 'parts'}{isAdmin ? ` · ${differences} ${differences === 1 ? 'difference' : 'differences'}` : ''}</div>
+                  <div className="text-xs text-neutral-600">Counted by {(session.countedBy || 'someone').split('@')[0]} · {session.completedAt ? new Date(session.completedAt).toLocaleString() : '—'}</div>
+                </div>
+                <div className="max-h-64 overflow-auto">
+                  <table className="min-w-full text-sm">
+                    <thead className="sticky top-0 bg-white text-left text-xs font-semibold text-neutral-600">
+                      <tr><th className="px-4 py-2">Part</th>{isAdmin && <th className="px-4 py-2 text-right">App had</th>}<th className="px-4 py-2 text-right">Counted</th>{isAdmin && <th className="px-4 py-2 text-right">Difference</th>}</tr>
+                    </thead>
+                    <tbody className="divide-y divide-neutral-100">
+                      {lines.map(line => {
+                        const diff = line.countedQty - line.bookQty;
+                        return (
+                          <tr key={line.itemId}>
+                            <td className="px-4 py-2"><span className="font-mono text-[13px]">{line.itemId}</span> <span className="text-neutral-600">{items.find(i => i.id === line.itemId)?.description || ''}</span></td>
+                            {isAdmin && <td className="px-4 py-2 text-right tabular-nums">{line.bookQty.toLocaleString()}</td>}
+                            <td className="px-4 py-2 text-right font-semibold tabular-nums">{line.countedQty.toLocaleString()}</td>
+                            {isAdmin && <td className={`px-4 py-2 text-right font-semibold tabular-nums ${diff > 0 ? 'text-green-800' : diff < 0 ? 'text-em-red' : 'text-neutral-400'}`}>{diff === 0 ? '—' : `${diff > 0 ? '+' : ''}${diff.toLocaleString()}`}</td>}
+                          </tr>
+                        );
+                      })}
+                    </tbody>
+                  </table>
+                </div>
+                {isAdmin && (
+                  <div className="flex gap-3 border-t border-neutral-200 bg-em-page px-4 py-3">
+                    <button type="button" disabled={Boolean(reviewingId)} onClick={() => void handleReview(session.id, 'approve')} className="h-10 rounded-md bg-em-red px-4 text-sm font-semibold text-white disabled:opacity-50">Approve & update inventory</button>
+                    <button type="button" disabled={Boolean(reviewingId)} onClick={() => void handleReview(session.id, 'reject')} className="h-10 rounded-md border border-neutral-300 bg-white px-4 text-sm font-semibold text-em-ink disabled:opacity-50">Reject</button>
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </section>
       )}
 
       {/* SETUP */}
-      {step === 'setup' && (
+      {step === 'setup' && tab === 'count' && (
         <div className="space-y-6">
           {preset && preset.itemIds.length > 0 && (
             <div className="flex items-start gap-3 rounded-lg border border-amber-300 bg-amber-50 px-4 py-3 text-sm text-amber-900" role="status">
@@ -486,10 +529,15 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
             )}
           </section>
 
+        </div>
+      )}
+
+      {tab === 'history' && step === 'setup' && (
+        <div>
           <section className="rounded-2xl border border-neutral-200 bg-white p-5 shadow-sm space-y-3">
             <div className="flex items-center gap-2">
               <ClockIcon className="w-5 h-5 text-neutral-500" />
-              <h2 className="text-xs font-bold text-neutral-500">Recent cycle counts</h2>
+              <h2 className="!mb-0 text-sm font-semibold text-em-ink">Recent counts</h2>
             </div>
             {recentError && (
               <p className="text-xs text-amber-700 font-medium">{recentError}</p>
@@ -671,7 +719,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
       )}
 
       {/* DONE */}
-      {step === 'done' && lastResult && (
+      {step === 'done' && tab === 'count' && lastResult && (
         <div className="rounded-2xl border border-amber-200 bg-amber-50 p-6 text-center space-y-4">
           <div className="mx-auto w-14 h-14 rounded-full bg-amber-600 text-white flex items-center justify-center">
             <CheckIcon className="w-8 h-8" />
@@ -703,7 +751,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
       )}
 
       {/* Sticky footer */}
-      {step !== 'done' && (
+      {step !== 'done' && tab === 'count' && (
         <div className="fixed inset-x-0 bottom-[calc(4rem+env(safe-area-inset-bottom))] z-[55] border-t border-neutral-200 bg-white/95 px-4 py-3 shadow-[0_-8px_30px_rgba(0,0,0,0.08)] backdrop-blur md:bottom-0 md:pb-[max(0.75rem,env(safe-area-inset-bottom))]">
           <div className="mx-auto max-w-3xl flex items-center gap-3">
             {step === 'setup' && (
