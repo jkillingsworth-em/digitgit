@@ -18,7 +18,7 @@ import {
 } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import { InventoryItem, Location, PurchaseOrderRecord, Stock, ReportDataItem, PrintableLabel, CycleCountSession, SageImportSettings } from './types';
-import { DEFAULT_BIN, type SageImportPlan } from './utils/sageImport';
+import { DEFAULT_BIN, planNewParts, type SageImportPlan } from './utils/sageImport';
 import type { LocationSwitchPlan } from './utils/locationSwitch';
 import { useInventoryData } from './hooks/useInventoryData';
 import { assertCountUnchanged } from './utils/cycleCountValidation';
@@ -1278,7 +1278,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
   ), [firestoreDb]);
 
   const handleSageImport = useCallback(
-    async ({ plan, fileName, asOf, setBins = false }: { plan: SageImportPlan; fileName: string; asOf: string; setBins?: boolean }) => {
+    async ({ plan, fileName, asOf, setBins = false, addMissing = false, seedStock = false }: { plan: SageImportPlan; fileName: string; asOf: string; setBins?: boolean; addMissing?: boolean; seedStock?: boolean }) => {
       // 1. New main locations, created together with their bins.
       const addsByLocation = new Map(plan.addSubLocations.map(entry => [entry.locationId, entry.names]));
       for (const loc of plan.newLocations) {
@@ -1320,13 +1320,42 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
           await batch.commit();
         }
       }
+      // 3c. Optionally create the parts the app doesn't have yet (and their Sage stock).
+      const newParts = addMissing ? planNewParts(plan.notInApp, plan.prefixMap) : [];
+      for (let start = 0; start < newParts.length; start += 200) {
+        const batch = writeBatch(firestoreDb);
+        newParts.slice(start, start + 200).forEach(part => {
+          const item = sanitizeInventoryItem({
+            id: part.itemId,
+            name: part.description,
+            description: part.description,
+            category: '',
+            sageQty: part.sageQty,
+            sageAsOf: asOf,
+            ...(part.sageOnPO === null ? {} : { sageOnPO: part.sageOnPO }),
+            sageBins: part.sageBins,
+          } as InventoryItem);
+          batch.set(doc(firestoreDb, 'inventory', item.id), item, { merge: true });
+          if (seedStock && part.stock) {
+            const record = sanitizeStockItem({
+              itemId: item.id,
+              locationId: part.stock.locationId,
+              quantity: part.stock.quantity,
+              source: 'OH',
+              subLocationDetail: part.stock.bin,
+            });
+            batch.set(doc(firestoreDb, 'stock', record.docId!), record);
+          }
+        });
+        await batch.commit();
+      }
       // 4. Remember the prefix choices and what this upload contained.
       const lastImport: NonNullable<SageImportSettings['lastImport']> = {
         fileName,
         importedAt: new Date().toISOString(),
         asOf,
         partCount: plan.itemUpdates.length + plan.notInApp.length,
-        notInApp: plan.notInApp.slice(0, 500).map(line => ({ itemId: line.itemId, description: line.description, qtyOnHand: line.qtyOnHand })),
+        notInApp: (addMissing ? [] : plan.notInApp).slice(0, 500).map(line => ({ itemId: line.itemId, description: line.description, qtyOnHand: line.qtyOnHand })),
       };
       await setDoc(doc(firestoreDb, 'settings', 'sageImport'), {
         prefixMap: { ...(sageSettings.prefixMap || {}), ...plan.prefixMap },
@@ -1343,7 +1372,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
       setLocations(nextLocations);
       if (plan.newLocations.length > 0) await saveLocationOrder(nextLocations.map(loc => loc.id));
       const binCount = plan.addSubLocations.reduce((sum, entry) => sum + entry.names.length, 0);
-      showToast(`Sage numbers saved for ${plan.itemUpdates.length} parts${binCount ? `, ${binCount} bins added` : ''}${setBins && plan.binUpdates.length ? `, ${plan.binUpdates.length} part bins set` : ''}${plan.newLocations.length ? `, ${plan.newLocations.length} new locations` : ''}.`, 'success');
+      showToast(`Sage numbers saved for ${plan.itemUpdates.length} parts${binCount ? `, ${binCount} bins added` : ''}${setBins && plan.binUpdates.length ? `, ${plan.binUpdates.length} part bins set` : ''}${newParts.length ? `, ${newParts.length} new parts added` : ''}${plan.newLocations.length ? `, ${plan.newLocations.length} new locations` : ''}.`, 'success');
     },
     [firestoreDb, locations, sageSettings.prefixMap, saveLocationOrder, showToast],
   );

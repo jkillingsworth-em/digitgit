@@ -65,7 +65,7 @@ An admin uploads the Sage inventory export (.xlsx or .csv with *Item Code*, *Qty
 - **Every part has a bin.** On-hand stock always has at least `DEFAULT`; new products, moves and imports fill it in when left blank.
 - **Set bins from Sage (optional).** Sets a part's bin to Sage's "Bin Location" where the app already has that part in the same building.
 - **Bins to add.** Bins the app doesn't have yet are added as sub-locations.
-- **Not in the app.** Parts in the file with no product; listed, not created.
+- **Not in the app.** Parts in the file with no product. Optionally add them (Sage description and numbers, no category yet), and optionally start them with Sage's on-hand quantity in their Sage bin (skipped for OTHER, unplaced bins and zero/negative quantities). Existing parts' quantities are never changed.
 
 **Switching to Sage locations (one time).** Until all eight Sage locations exist, the page offers a switch: each Google Sheet-era location is mapped to a Sage location (WH-C, WH-J, WH-K → Warehouses C, J, K; PROD → B). Records with no bin get `DEFAULT`. The first one mapped to a Sage name is renamed in place (stock stays put); others have their stock folded in (quantities added, one bin kept per part) and are removed. Pending cycle counts at a merged location block the switch.
 

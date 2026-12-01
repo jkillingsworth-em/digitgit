@@ -398,3 +398,33 @@ export function locationCode(locationName: string): string {
 export function binLabel(locationName: string, bin?: string): string {
   return `${locationCode(locationName)} - ${(bin || '').trim().toUpperCase() || DEFAULT_BIN}`;
 }
+
+/** A part to create from the Sage file, with optional starting stock in its Sage bin. */
+export interface NewPartFromSage {
+  itemId: string;
+  description: string;
+  sageQty: number;
+  sageOnPO: number | null;
+  sageBins: string[];
+  /** Starting stock: Sage on-hand in the primary bin, when that bin is a placed location and the quantity is above zero. */
+  stock?: { locationId: string; bin: string; quantity: number };
+}
+
+export function planNewParts(notInApp: SageLine[], prefixMap: Record<string, string>): NewPartFromSage[] {
+  return notInApp.map(line => {
+    const part: NewPartFromSage = {
+      itemId: line.itemId,
+      description: line.description || line.itemId,
+      sageQty: line.qtyOnHand,
+      sageOnPO: line.qtyOnPO,
+      sageBins: line.bins,
+    };
+    const primary = line.bins[0];
+    if (primary && line.qtyOnHand > 0) {
+      const { prefix, subLocation } = splitBinCode(primary);
+      const locationId = prefixMap[prefix];
+      if (locationId) part.stock = { locationId, bin: subLocation || DEFAULT_BIN, quantity: line.qtyOnHand };
+    }
+    return part;
+  });
+}

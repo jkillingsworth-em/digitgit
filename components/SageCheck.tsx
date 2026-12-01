@@ -3,6 +3,7 @@ import type { InventoryItem, Location, SageImportSettings, Stock } from '../type
 import {
   binLabel,
   buildSageImportPlan,
+  planNewParts,
   parseSageFile,
   summarizePrefixes,
   suggestPrefixChoice,
@@ -106,7 +107,7 @@ interface SageCheckProps {
   locations: Location[];
   isAdmin: boolean;
   sageSettings: SageImportSettings;
-  onImport: (args: { plan: SageImportPlan; fileName: string; asOf: string; setBins?: boolean }) => Promise<void>;
+  onImport: (args: { plan: SageImportPlan; fileName: string; asOf: string; setBins?: boolean; addMissing?: boolean; seedStock?: boolean }) => Promise<void>;
   onSwitchLocations: (plan: LocationSwitchPlan) => Promise<void>;
   onBack: () => void;
   onSelectItem?: (itemId: string) => void;
@@ -145,6 +146,8 @@ const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin,
   const [choices, setChoices] = useState<Record<string, PrefixChoice | undefined>>({});
   const [saving, setSaving] = useState(false);
   const [setBins, setSetBins] = useState(false);
+  const [addMissing, setAddMissing] = useState(false);
+  const [seedStock, setSeedStock] = useState(false);
 
   const prefixes = useMemo(() => (upload ? summarizePrefixes(upload.lines) : []), [upload]);
   const appItemIds = useMemo(() => new Set(items.map(item => item.id.toUpperCase())), [items]);
@@ -165,6 +168,8 @@ const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin,
       setChoices(initial);
       setUpload({ fileName: file.name, ...parsed });
       setSetBins(false);
+      setAddMissing(false);
+      setSeedStock(false);
       setAsOf(todayIso());
     } catch (error) {
       setUpload(null);
@@ -189,7 +194,7 @@ const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin,
     setSaving(true);
     setUploadError('');
     try {
-      await onImport({ plan, fileName: upload.fileName, asOf, setBins });
+      await onImport({ plan, fileName: upload.fileName, asOf, setBins, addMissing, seedStock: addMissing && seedStock });
       setUpload(null);
       setActiveIssue('all');
     } catch (error) {
@@ -334,7 +339,25 @@ const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin,
                 <p className="text-sm text-neutral-500">Every part in this file is already a product in the app.</p>
               ) : (
                 <>
-                  <p className="mb-2 text-sm text-neutral-600">These aren’t added automatically. Add them under Inventory management → Add new items if you need them.</p>
+                  <label className="!mb-2 flex items-start gap-2.5">
+                    <input type="checkbox" checked={addMissing} onChange={event => setAddMissing(event.target.checked)} className="mt-1 h-4 w-4 rounded border-neutral-300" />
+                    <span>
+                      <span className="block font-semibold text-em-ink">Add these {plan.notInApp.length.toLocaleString()} parts to the app</span>
+                      <span className="block text-sm text-neutral-600">With Sage’s description and numbers. They have no category yet, so they’ll show under “Missing details” until someone files them.</span>
+                    </span>
+                  </label>
+                  {addMissing && (() => {
+                    const withStock = planNewParts(plan.notInApp, plan.prefixMap).filter(part => part.stock).length;
+                    return (
+                      <label className="!mb-3 ml-6 flex items-start gap-2.5">
+                        <input type="checkbox" checked={seedStock} disabled={withStock === 0} onChange={event => setSeedStock(event.target.checked)} className="mt-1 h-4 w-4 rounded border-neutral-300" />
+                        <span>
+                          <span className="block font-semibold text-em-ink">Start them with Sage’s on-hand quantity <span className="font-normal text-neutral-500">({withStock.toLocaleString()} {withStock === 1 ? 'part' : 'parts'})</span></span>
+                          <span className="block text-sm text-neutral-600">Put in their Sage bin. Skipped for OTHER, unplaced bins, and zero or negative quantities. Parts already in the app are never changed.</span>
+                        </span>
+                      </label>
+                    );
+                  })()}
                   <ul className="max-h-48 divide-y divide-neutral-100 overflow-y-auto rounded-md border border-neutral-200 text-sm">
                     {plan.notInApp.map(line => (
                       <li key={line.itemId} className="flex gap-3 px-3 py-1.5"><span className="w-28 shrink-0 font-mono text-xs leading-5">{line.itemId}</span><span className="min-w-0 flex-1 truncate">{line.description}</span><span className="tabular-nums text-neutral-600">{line.qtyOnHand}</span></li>

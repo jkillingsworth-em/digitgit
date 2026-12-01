@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { strToU8, zipSync } from 'fflate';
-import { binLabel, buildSageImportPlan, parseSageFile, splitBinCode, suggestPrefixChoice } from '../utils/sageImport.ts';
+import { binLabel, buildSageImportPlan, parseSageFile, planNewParts, splitBinCode, suggestPrefixChoice } from '../utils/sageImport.ts';
 
 // A tiny workbook shaped like the Sage inventory export (shared strings + numbers, one empty cell).
 const strings = ['Item Code', 'Item Code Description', 'Qty On Hand', 'Qty On PO', 'Bin Location', 'UD F BI N 2', 'UD F BI N 3',
@@ -96,4 +96,24 @@ test('import plan adds only missing bins, creates new locations, sets bins, and 
   assert.deepEqual(plan.binUpdates, []);
   const placed = buildSageImportPlan(lines, locations, { ...choices, S1: { kind: 'existing', locationId: 'wh-j' } }, new Set(['563-20-1055']), stock);
   assert.deepEqual(placed.binUpdates, [{ docId: '563-20-1055_wh-j', itemId: '563-20-1055', locationId: 'wh-j', from: 'LOFT-1', to: 'S1-SH-D' }]);
+});
+
+test('new parts from Sage: starting stock only where the bin is placed and the quantity is positive', () => {
+  const lines = [
+    { itemId: 'A1', description: 'Placed', qtyOnHand: 12, qtyOnPO: null, bins: ['J-ROW-R'] },
+    { itemId: 'A2', description: 'Anywhere in J', qtyOnHand: 3, qtyOnPO: 5, bins: ['J-DEFAULT'] },
+    { itemId: 'A3', description: 'Anywhere', qtyOnHand: 40, qtyOnPO: null, bins: ['OTHER'] },
+    { itemId: 'A4', description: 'Negative', qtyOnHand: -2, qtyOnPO: null, bins: ['J-ROW-R'] },
+    { itemId: 'A5', description: '', qtyOnHand: 1, qtyOnPO: null, bins: [] },
+  ];
+  const parts = planNewParts(lines, { J: 'wh-j', OTHER: '' });
+  assert.deepEqual(parts.map(p => [p.itemId, p.stock ?? null]), [
+    ['A1', { locationId: 'wh-j', bin: 'ROW-R', quantity: 12 }],
+    ['A2', { locationId: 'wh-j', bin: 'DEFAULT', quantity: 3 }],
+    ['A3', null],
+    ['A4', null],
+    ['A5', null],
+  ]);
+  assert.equal(parts[4].description, 'A5');
+  assert.equal(parts[1].sageOnPO, 5);
 });
