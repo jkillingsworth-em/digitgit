@@ -1,0 +1,289 @@
+import React, { useEffect, useMemo, useState } from 'react';
+import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import type { InventoryItem, Location, Stock } from '../types';
+import { useDb } from '../context/DbContext';
+import { auth } from '../firebase';
+import { DEFAULT_BIN, binLabel, locationCode } from '../utils/sageImport';
+import { MAX_SHEET_LINES, buildSheetLines, renderSheetsHtml, sheetId, type CountSheet } from '../utils/countSheets';
+import { PrinterIcon } from './icons/PrinterIcon';
+
+interface CountSheetsProps {
+  items: InventoryItem[];
+  stock: Stock[];
+  locations: Location[];
+  onCreate: (sheets: CountSheet[]) => Promise<void>;
+  onEnter: (sheet: CountSheet, entries: { itemId: string; bin: string; countedQty: number }[], countedBy: string) => Promise<{ approved: boolean; message: string }>;
+}
+
+const printHtml = (html: string) => {
+  const win = window.open('', '', 'height=900,width=1000');
+  if (!win) { alert('Could not open the print window. Allow pop-ups for this site and try again.'); return; }
+  win.document.write(html.replace('</body>', '<script>setTimeout(function(){window.print();},400)</script></body>'));
+  win.document.close();
+  win.focus();
+};
+
+/** Paper count sheets for planned counts: print them, then enter and approve each one when it comes back. */
+const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCreate, onEnter }) => {
+  const db = useDb();
+  const [sheets, setSheets] = useState<CountSheet[]>([]);
+  useEffect(() => onSnapshot(
+    query(collection(db, 'countSheets'), orderBy('printedAt', 'desc'), limit(60)),
+    snap => setSheets(snap.docs.map(d => d.data() as CountSheet)),
+    err => console.error('Could not load count sheets', err),
+  ), [db]);
+
+  const [entering, setEntering] = useState<CountSheet | null>(null);
+  if (entering) {
+    const live = sheets.find(s => s.id === entering.id) || entering;
+    return <SheetEntry sheet={live} items={items} stock={stock} onEnter={onEnter} onDone={() => setEntering(null)} />;
+  }
+
+  const waiting = sheets.filter(s => s.status === 'printed');
+  const entered = sheets.filter(s => s.status === 'entered').slice(0, 15);
+  return (
+    <div className="space-y-5">
+      <PrintSheets items={items} stock={stock} locations={locations} onCreate={onCreate} />
+
+      <section className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+        <div className="border-b border-neutral-200 px-5 py-3">
+          <h2 className="!mb-0 text-base font-semibold text-em-ink">Sheets to enter ({waiting.length})</h2>
+          <p className="text-[13px] text-neutral-500">When a counted sheet comes back, open it and type the numbers straight down the page.</p>
+        </div>
+        {waiting.length === 0 ? (
+          <p className="px-5 py-6 text-center text-sm text-neutral-500">No printed sheets waiting.</p>
+        ) : (
+          <ul className="divide-y divide-neutral-200">
+            {waiting.map(sheet => (
+              <li key={sheet.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
+                <span className="font-mono text-sm font-semibold text-em-ink">{sheet.id}</span>
+                <span className="text-sm text-em-ink">{sheet.locationName}{sheet.bins.length ? ` · ${sheet.bins.length} bins` : ''}</span>
+                <span className="text-xs text-neutral-500">{sheet.lines.length} parts · printed {new Date(sheet.printedAt).toLocaleDateString()}</span>
+                <span className="ml-auto flex gap-2">
+                  <button type="button" onClick={() => printHtml(renderSheetsHtml([sheet]))} className="h-9 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold text-em-ink hover:bg-neutral-50">Reprint</button>
+                  <button type="button" onClick={() => setEntering(sheet)} className="h-9 rounded-md bg-em-red px-3 text-sm font-semibold text-white hover:bg-em-red-dark">Enter counts</button>
+                </span>
+              </li>
+            ))}
+          </ul>
+        )}
+      </section>
+
+      {entered.length > 0 && (
+        <section className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+          <div className="border-b border-neutral-200 px-5 py-3"><h2 className="!mb-0 text-base font-semibold text-em-ink">Entered sheets</h2></div>
+          <ul className="divide-y divide-neutral-200">
+            {entered.map(sheet => (
+              <li key={sheet.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5 text-sm">
+                <span className="font-mono font-semibold text-em-ink">{sheet.id}</span>
+                <span>{sheet.locationName}</span>
+                <span className="text-xs text-neutral-500">counted by {sheet.countedBy || '—'} · entered {sheet.enteredAt ? new Date(sheet.enteredAt).toLocaleString() : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+};
+
+const PrintSheets: React.FC<{ items: InventoryItem[]; stock: Stock[]; locations: Location[]; onCreate: CountSheetsProps['onCreate'] }> = ({ items, stock, locations, onCreate }) => {
+  const [picked, setPicked] = useState<Set<string>>(new Set());
+  const [binsFor, setBinsFor] = useState<Set<string>>(new Set());
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+
+  const counts = useMemo(() => new Map(locations.map(loc => [loc.id, buildSheetLines(loc.id, items, stock).length])), [locations, items, stock]);
+  const single = picked.size === 1 ? locations.find(loc => picked.has(loc.id)) : undefined;
+  const singleBins = useMemo(() => {
+    if (!single) return [];
+    const bins = new Map<string, number>();
+    buildSheetLines(single.id, items, stock).forEach(line => bins.set(line.bin, (bins.get(line.bin) || 0) + 1));
+    return Array.from(bins.entries());
+  }, [single, items, stock]);
+
+  const toggle = (id: string) => { setPicked(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); setBinsFor(new Set()); };
+
+  const print = async () => {
+    setError('');
+    const now = new Date();
+    const sheets: CountSheet[] = locations.filter(loc => picked.has(loc.id)).map(loc => {
+      const bins = single && binsFor.size ? Array.from(binsFor) : [];
+      return {
+        id: sheetId(locationCode(loc.name), now),
+        locationId: loc.id,
+        locationName: loc.name,
+        bins,
+        printedAt: now.toISOString(),
+        printedBy: auth.currentUser?.email || '',
+        status: 'printed' as const,
+        lines: buildSheetLines(loc.id, items, stock, bins),
+      };
+    });
+    const empty = sheets.filter(s => s.lines.length === 0);
+    const tooBig = sheets.filter(s => s.lines.length > MAX_SHEET_LINES);
+    if (empty.length) { setError(`${empty.map(s => s.locationName).join(', ')} has no stock to count.`); return; }
+    if (tooBig.length) { setError(`${tooBig.map(s => `${s.locationName} has ${s.lines.length} parts`).join('; ')}. A sheet can hold ${MAX_SHEET_LINES}; print it in parts by choosing bins.`); return; }
+    setBusy(true);
+    try {
+      await onCreate(sheets);
+      printHtml(renderSheetsHtml(sheets));
+      setPicked(new Set());
+      setBinsFor(new Set());
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not save the sheets.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <section className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+      <div className="border-b border-neutral-200 px-5 py-3">
+        <h2 className="!mb-0 text-base font-semibold text-em-ink">Print count sheets</h2>
+        <p className="text-[13px] text-neutral-500">For a planned count when nothing is being moved. Sheets are blind (no app quantities) and list every part with stock, by bin. One sheet per location.</p>
+      </div>
+      <div className="space-y-4 px-5 py-4">
+        <div className="flex flex-wrap gap-2">
+          {locations.map(loc => (
+            <button key={loc.id} type="button" onClick={() => toggle(loc.id)} aria-pressed={picked.has(loc.id)} className={`h-9 rounded-full border px-3.5 text-sm font-semibold ${picked.has(loc.id) ? 'border-em-ink bg-em-ink text-white' : 'border-neutral-300 bg-white text-em-ink hover:bg-neutral-50'}`}>
+              {loc.name} <span className="opacity-70">{counts.get(loc.id) || 0}</span>
+            </button>
+          ))}
+        </div>
+        {single && singleBins.length > 1 && (
+          <div>
+            <div className="mb-2 text-sm text-neutral-600">Splitting {single.name} between people? Pick the bins for this sheet (none picked = whole location).</div>
+            <div className="flex flex-wrap gap-1.5">
+              {singleBins.map(([bin, n]) => (
+                <button key={bin} type="button" onClick={() => setBinsFor(prev => { const next = new Set(prev); if (next.has(bin)) next.delete(bin); else next.add(bin); return next; })} aria-pressed={binsFor.has(bin)} className={`rounded border px-2 py-1 font-mono text-xs ${binsFor.has(bin) ? 'border-em-red bg-red-50 text-em-red' : 'border-neutral-300 bg-white text-em-ink'}`}>
+                  {binLabel(single.name, bin)} <span className="opacity-60">{n}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        {error && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-em-red-dark">{error}</p>}
+        <button type="button" disabled={picked.size === 0 || busy} onClick={() => void print()} className="inline-flex h-11 items-center gap-2 rounded-md bg-em-red px-5 text-sm font-semibold text-white hover:bg-em-red-dark disabled:opacity-40">
+          <PrinterIcon className="h-4 w-4" /> {busy ? 'Saving…' : `Print ${picked.size || ''} ${picked.size === 1 ? 'sheet' : 'sheets'}`.replace('  ', ' ')}
+        </button>
+      </div>
+    </section>
+  );
+};
+
+interface FoundRow { key: number; itemId: string; bin: string; qty: string }
+
+const SheetEntry: React.FC<{ sheet: CountSheet; items: InventoryItem[]; stock: Stock[]; onEnter: CountSheetsProps['onEnter']; onDone: () => void }> = ({ sheet, items, onEnter, onDone }) => {
+  const [counted, setCounted] = useState<Record<string, string>>({});
+  const [bins, setBins] = useState<Record<string, string>>({});
+  const [found, setFound] = useState<FoundRow[]>([]);
+  const [countedBy, setCountedBy] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<{ approved: boolean; message: string } | null>(null);
+  const [error, setError] = useState('');
+
+  const itemIds = useMemo(() => new Set(items.map(i => i.id)), [items]);
+  const onSheet = useMemo(() => new Set(sheet.lines.map(l => l.itemId)), [sheet]);
+  const valid = (v: string) => v.trim() !== '' && /^\d+$/.test(v.trim());
+  const filled = sheet.lines.filter(l => valid(counted[l.itemId] || '')).length;
+  const badSheetRows = sheet.lines.filter(l => (counted[l.itemId] || '').trim() !== '' && !valid(counted[l.itemId])).map(l => l.itemId);
+  const foundProblems = found.filter(r => r.itemId || r.qty).map(r => {
+    const id = r.itemId.trim().toUpperCase();
+    if (!itemIds.has(id)) return `${id || 'A found row'}: not a part in the app`;
+    if (onSheet.has(id)) return `${id} is already on the sheet; use its row`;
+    if (!valid(r.qty)) return `${id}: count must be a whole number`;
+    return '';
+  }).filter(Boolean);
+  const dupFound = found.map(r => r.itemId.trim().toUpperCase()).filter((id, i, all) => id && all.indexOf(id) !== i);
+
+  const submit = async () => {
+    setError('');
+    if (!countedBy.trim()) { setError('Enter who counted this sheet (from the "Counted by" line).'); return; }
+    if (badSheetRows.length) { setError(`Whole numbers only: ${badSheetRows.join(', ')}`); return; }
+    if (foundProblems.length || dupFound.length) { setError([...foundProblems, ...dupFound.map(id => `${id} is listed twice`)].join('; ')); return; }
+    const entries = [
+      ...sheet.lines.filter(l => valid(counted[l.itemId] || '')).map(l => ({ itemId: l.itemId, bin: (bins[l.itemId] ?? l.bin).trim().toUpperCase() || DEFAULT_BIN, countedQty: Number(counted[l.itemId]) })),
+      ...found.filter(r => r.itemId.trim()).map(r => ({ itemId: r.itemId.trim().toUpperCase(), bin: r.bin.trim().toUpperCase() || DEFAULT_BIN, countedQty: Number(r.qty) })),
+    ];
+    if (entries.length === 0) { setError('No counts entered yet.'); return; }
+    const skipped = sheet.lines.length - filled;
+    const changes = entries.filter(e => { const l = sheet.lines.find(x => x.itemId === e.itemId); return !l || l.bookQty !== e.countedQty; }).length;
+    if (!window.confirm(`Approve sheet ${sheet.id}?\n\n${entries.length} counts will update inventory (${changes} different from the app).${skipped ? `\n${skipped} blank rows are left unchanged.` : ''}`)) return;
+    setBusy(true);
+    try {
+      setResult(await onEnter(sheet, entries, countedBy.trim()));
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not enter this sheet.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (result) {
+    return (
+      <section className={`rounded-lg border px-5 py-6 text-center ${result.approved ? 'border-green-200 bg-green-50 text-green-900' : 'border-amber-300 bg-amber-50 text-amber-900'}`}>
+        <p className="font-semibold">{result.message}</p>
+        <button type="button" onClick={onDone} className="mt-4 h-10 rounded-md bg-em-ink px-4 text-sm font-semibold text-white">Back to count sheets</button>
+      </section>
+    );
+  }
+
+  return (
+    <section className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+      <div className="flex flex-col gap-3 border-b border-neutral-200 px-5 py-4 md:flex-row md:items-end md:justify-between">
+        <div>
+          <button type="button" onClick={onDone} className="text-[13px] text-neutral-500 hover:text-em-red">← Count sheets</button>
+          <h2 className="!mb-0 text-lg font-bold text-em-ink">Enter sheet <span className="font-mono">{sheet.id}</span></h2>
+          <p className="text-sm text-neutral-600">{sheet.locationName} · {sheet.lines.length} parts · printed {new Date(sheet.printedAt).toLocaleString()}</p>
+        </div>
+        <label className="!mb-0 text-sm text-neutral-600">Counted by
+          <input value={countedBy} onChange={e => setCountedBy(e.target.value)} placeholder="Name on the sheet" className="form-control mt-1 !w-64" />
+        </label>
+      </div>
+      <div className="overflow-x-auto">
+        <table className="min-w-full text-sm">
+          <thead className="bg-em-page text-left text-xs font-semibold text-neutral-600">
+            <tr><th className="w-10 px-3 py-2 text-right">#</th><th className="px-3 py-2">Bin</th><th className="px-3 py-2">Item code</th><th className="px-3 py-2">Description</th><th className="w-32 px-3 py-2">Counted</th></tr>
+          </thead>
+          <tbody className="divide-y divide-neutral-100">
+            {sheet.lines.map((line, i) => (
+              <tr key={line.itemId} className={(counted[line.itemId] || '').trim() !== '' && !valid(counted[line.itemId]) ? 'bg-red-50' : undefined}>
+                <td className="px-3 py-1.5 text-right text-xs text-neutral-500">{i + 1}</td>
+                <td className="px-3 py-1.5">
+                  <input aria-label={`Bin for ${line.itemId}`} value={bins[line.itemId] ?? line.bin} onChange={e => setBins(prev => ({ ...prev, [line.itemId]: e.target.value }))} className="w-32 rounded border border-transparent px-1.5 py-1 font-mono text-xs text-neutral-700 hover:border-neutral-300 focus:border-neutral-400" title={binLabel(sheet.locationName, line.bin)} />
+                </td>
+                <td className="px-3 py-1.5 font-mono text-[13px] text-em-ink">{line.itemId}</td>
+                <td className="max-w-[360px] truncate px-3 py-1.5 text-em-ink" title={line.description}>{line.description}</td>
+                <td className="px-3 py-1.5">
+                  <input aria-label={`Counted for ${line.itemId}`} inputMode="numeric" value={counted[line.itemId] || ''} onChange={e => setCounted(prev => ({ ...prev, [line.itemId]: e.target.value }))} className="w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-right tabular-nums" />
+                </td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+      <div className="border-t border-neutral-200 px-5 py-4">
+        <div className="mb-2 text-sm font-semibold text-em-ink">Found, not on the sheet</div>
+        {found.map(row => (
+          <div key={row.key} className="mb-2 flex flex-wrap gap-2">
+            <input list="count-sheet-parts" placeholder="Item code" value={row.itemId} onChange={e => setFound(prev => prev.map(r => r.key === row.key ? { ...r, itemId: e.target.value.toUpperCase() } : r))} className="form-control !w-48 font-mono" />
+            <input placeholder={`Bin (${DEFAULT_BIN} if blank)`} value={row.bin} onChange={e => setFound(prev => prev.map(r => r.key === row.key ? { ...r, bin: e.target.value.toUpperCase() } : r))} className="form-control !w-44 font-mono" />
+            <input placeholder="Count" inputMode="numeric" value={row.qty} onChange={e => setFound(prev => prev.map(r => r.key === row.key ? { ...r, qty: e.target.value } : r))} className="form-control !w-28 text-right" />
+            <button type="button" onClick={() => setFound(prev => prev.filter(r => r.key !== row.key))} className="text-sm font-semibold text-neutral-500 hover:text-em-red">Remove</button>
+          </div>
+        ))}
+        <datalist id="count-sheet-parts">{items.slice(0, 2000).map(i => <option key={i.id} value={i.id}>{i.description}</option>)}</datalist>
+        <button type="button" onClick={() => setFound(prev => [...prev, { key: Date.now(), itemId: '', bin: '', qty: '' }])} className="h-9 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold text-em-ink hover:bg-neutral-50">+ Add a found part</button>
+      </div>
+      {error && <p role="alert" className="mx-5 mb-3 rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-em-red-dark">{error}</p>}
+      <div className="flex flex-col gap-3 border-t border-neutral-200 bg-em-page px-5 py-4 sm:flex-row sm:items-center sm:justify-end">
+        <span className="text-sm text-neutral-600 sm:mr-auto">{filled} of {sheet.lines.length} rows filled. Blank rows are left unchanged; write 0 for none.</span>
+        <button type="button" onClick={onDone} className="h-11 rounded-md border border-neutral-300 bg-white px-4 font-semibold text-em-ink">Cancel</button>
+        <button type="button" disabled={busy} onClick={() => void submit()} className="h-11 rounded-md bg-em-red px-5 font-semibold text-white hover:bg-em-red-dark disabled:opacity-50">{busy ? 'Approving…' : 'Approve and update inventory'}</button>
+      </div>
+    </section>
+  );
+};
+
+export default CountSheets;
