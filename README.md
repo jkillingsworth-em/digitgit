@@ -91,6 +91,14 @@ Admin changes are recorded in `activity` as `{ kind, title, lines: [{ itemId?, t
 
 Floor-friendly workflow for counting one location at a time. digitgit remains the **floor system of record**.
 
+### Paper count sheets (planned counts)
+
+For a planned count when nothing is being moved (e.g. Friday afternoon), or areas without signal: **Cycle count → Count sheets** (admins).
+
+1. **Print**: pick one or more locations (or, for one location, a set of bins to split it between people). Each sheet lists every part with on-hand stock there, by bin, with blank *Counted* and *Notes* boxes and empty rows for parts found that aren't listed. Sheets are blind: they don't show the app's quantity. Each sheet gets an ID (e.g. `J-1204-K3F`) and is saved in `countSheets` with what was printed and the quantities at that moment.
+2. **Count** on paper: write 0 for none; leave blank only if not counted.
+3. **Enter**: open the returned sheet under *Sheets to enter*, type the numbers in the same order, add found parts, then **Approve and update inventory**. It goes through the normal count approval: a part whose stock changed since the sheet was printed stops the approval (the count waits under *Awaiting approval*) instead of overwriting.
+
 ### How to run a count
 
 1. **Setup** — Choose a location (required). Optionally filter by category and/or search. Toggle **Blind count** (default ON). Add an optional note.

@@ -21,6 +21,7 @@ import { InventoryItem, Location, PurchaseOrderRecord, Stock, ReportDataItem, Pr
 import { DEFAULT_BIN, binLabel, planNewParts, type SageImportPlan } from './utils/sageImport';
 import { findBin, knownBins } from './utils/binCodes';
 import { recordActivity } from './utils/recordActivity';
+import type { CountSheet } from './utils/countSheets';
 import { describeItemChanges, describeStockChanges, type AdminActivityLine } from './utils/adminLog';
 import type { LocationSwitchPlan } from './utils/locationSwitch';
 import { useInventoryData } from './hooks/useInventoryData';
@@ -1093,7 +1094,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
   );
 
   // Employees submit a pending session. Only the privileged approval path changes stock.
-  const handleCycleCountPost = useCallback(async (payload: CycleCountPostPayload) => {
+  const handleCycleCountPost = useCallback(async (payload: CycleCountPostPayload, options: { quiet?: boolean } = {}) => {
     const locationId = (payload.locationId || '').toLowerCase().trim();
     if (!locationId) throw new Error('Location is required.');
     if (!payload.lines?.length || payload.lines.length > 400) throw new Error('A count must contain 1–400 lines.');
@@ -1120,7 +1121,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
       lines, posted: false, status: 'pending',
     };
     await setDoc(sessionRef, session);
-    showToast('Cycle count submitted for approval. No stock changed.', 'success');
+    if (!options.quiet) showToast('Cycle count submitted for approval. No stock changed.', 'success');
     return { varianceCount: lines.filter(l => l.variance !== 0).length, sessionId: session.id };
   }, [firestoreDb, showToast]);
 
@@ -1186,6 +1187,56 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
     });
     showToast(approve ? 'Cycle count approved and inventory updated.' : 'Cycle count rejected.', 'success');
   }, [firestoreDb, showToast]);
+
+  /** Saves printed count sheets so entry later shows exactly what was on paper. */
+  const handleCreateCountSheets = useCallback(async (sheets: CountSheet[]) => {
+    const batch = writeBatch(firestoreDb);
+    sheets.forEach(sheet => batch.set(doc(firestoreDb, 'countSheets', sheet.id), sheet));
+    await batch.commit();
+    void recordActivity(firestoreDb, {
+      kind: 'tools',
+      title: `Printed ${sheets.length} count ${sheets.length === 1 ? 'sheet' : 'sheets'}`,
+      lines: sheets.map(sheet => ({ text: `${sheet.id}: ${sheet.locationName}${sheet.bins.length ? ` (${sheet.bins.length} bins)` : ''}, ${sheet.lines.length} parts` })),
+    });
+  }, [firestoreDb]);
+
+  /**
+   * Enters a returned count sheet and approves it in one step (admins). Goes through the normal
+   * cycle count path, so approval still refuses parts whose stock changed since the sheet was printed.
+   */
+  const handleEnterCountSheet = useCallback(async (
+    sheet: CountSheet,
+    entries: { itemId: string; bin: string; countedQty: number }[],
+    countedBy: string,
+  ): Promise<{ approved: boolean; message: string }> => {
+    if (entries.length === 0) throw new Error('Enter at least one count.');
+    const onSheet = new Map(sheet.lines.map(line => [line.itemId, line]));
+    const lines = entries.map(entry => {
+      const printed = onSheet.get(entry.itemId);
+      const bookQty = printed ? printed.bookQty
+        : Number(stock.find(s => s.itemId === entry.itemId && s.locationId === sheet.locationId && s.source !== 'PO')?.quantity || 0);
+      return { itemId: entry.itemId, countedQty: entry.countedQty, bookQty, variance: entry.countedQty - bookQty, subLocationDetail: entry.bin || DEFAULT_BIN };
+    });
+    const { sessionId } = await handleCycleCountPost({
+      locationId: sheet.locationId,
+      startedAt: sheet.printedAt,
+      blindMode: true,
+      note: `Count sheet ${sheet.id} · counted by ${countedBy}`,
+      lines,
+    }, { quiet: true });
+    await setDoc(doc(firestoreDb, 'countSheets', sheet.id), {
+      status: 'entered', enteredAt: new Date().toISOString(), enteredBy: auth.currentUser?.email || '', countedBy, sessionId,
+    }, { merge: true });
+    try {
+      await handleReviewCycleCount(sessionId, true);
+      return { approved: true, message: `Sheet ${sheet.id} entered and approved. Inventory updated for ${lines.length} ${lines.length === 1 ? 'part' : 'parts'}.` };
+    } catch (error) {
+      return {
+        approved: false,
+        message: `Sheet ${sheet.id} was saved but not approved: ${error instanceof Error ? error.message : 'approval failed'} It is waiting under Awaiting approval.`,
+      };
+    }
+  }, [firestoreDb, stock, handleCycleCountPost, handleReviewCycleCount]);
 
   const handleUpsertPurchaseOrder = useCallback(
     async (record: PurchaseOrderRecord) => {
@@ -2064,6 +2115,8 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
                     isAdmin={isAdmin}
                     onApprove={id => handleReviewCycleCount(id, true)}
                     onReject={id => handleReviewCycleCount(id, false)}
+                    onCreateSheets={isAdmin ? handleCreateCountSheets : undefined}
+                    onEnterSheet={isAdmin ? handleEnterCountSheet : undefined}
                     preset={countPreset}
                     onClearPreset={() => setCountPreset(undefined)}
                     key={countPreset ? countPreset.itemIds.join(',') : 'normal'}

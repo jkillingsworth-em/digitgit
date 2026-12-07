@@ -1,4 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import CountSheets from './CountSheets';
+import type { CountSheet } from '../utils/countSheets';
 import {
   collection,
   getDocs,
@@ -36,6 +38,9 @@ interface CycleCountViewProps {
   /** Parts picked on Sage check: count exactly these (zero book included) instead of everything at the location. */
   preset?: { itemIds: string[]; locationId?: string };
   onClearPreset?: () => void;
+  /** Admins: paper count sheets (print, then enter and approve). */
+  onCreateSheets?: (sheets: CountSheet[]) => Promise<void>;
+  onEnterSheet?: (sheet: CountSheet, entries: { itemId: string; bin: string; countedQty: number }[], countedBy: string) => Promise<{ approved: boolean; message: string }>;
 }
 
 interface CountRow {
@@ -74,9 +79,11 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
   onReject,
   preset,
   onClearPreset,
+  onCreateSheets,
+  onEnterSheet,
 }) => {
   const [step, setStep] = useState<Step>('setup');
-  const [tab, setTab] = useState<'count' | 'approval' | 'history'>('count');
+  const [tab, setTab] = useState<'count' | 'approval' | 'history' | 'sheets'>('count');
   const [locationId, setLocationId] = useState(preset?.locationId || '');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [setupSearch, setSetupSearch] = useState('');
@@ -334,7 +341,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
   const locLabel = (id: string) => locations.find(l => l.id === id)?.name || id;
 
   return (
-    <div className="w-full mx-auto max-w-3xl count-workspace px-2 sm:px-4 pb-24 md:pb-28 space-y-6 animate-fade-in-down">
+    <div className={`w-full mx-auto ${tab === 'sheets' ? 'max-w-6xl' : 'max-w-3xl'} count-workspace px-2 sm:px-4 pb-24 md:pb-28 space-y-6 animate-fade-in-down`}>
       <header className="space-y-3 pt-2">
         <div className="flex items-center justify-between gap-3">
           <button
@@ -355,6 +362,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
         <h1 className="text-3xl md:text-4xl font-bold text-neutral-900">
           {tab === 'approval' && step === 'setup' && 'Counts awaiting approval'}
           {tab === 'history' && step === 'setup' && 'Count history'}
+          {tab === 'sheets' && step === 'setup' && 'Count sheets'}
           {tab === 'count' && step === 'setup' && 'Start a physical count'}
           {step === 'count' && `Counting · ${locationName}`}
           {step === 'review' && 'Review your count'}
@@ -363,6 +371,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
         <p className="text-sm text-neutral-600 font-medium">
           {tab === 'approval' && step === 'setup' && (isAdmin ? 'Approve a count to update inventory, or reject it to leave inventory unchanged.' : 'Counts stay here until an administrator approves or rejects them.')}
           {tab === 'history' && step === 'setup' && 'The last 25 counts and what happened to them.'}
+          {tab === 'sheets' && step === 'setup' && 'For a planned count on paper: print sheets, hand them out, then enter and approve each one when it comes back.'}
           {tab === 'count' && step === 'setup' && 'Pick a location, optional filters, then count on the floor. Blind mode hides book qty while counting.'}
           {step === 'count' && (blindMode ? 'Blind count — book quantities hidden.' : 'Open count — book quantities visible (supervisor).')}
           {step === 'review' && 'Review counts before submitting them for administrator approval. Stock will not change yet.'}
@@ -378,6 +387,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
             ['count', 'Count'],
             ['approval', `Awaiting approval${pendingSessions.length ? ` (${pendingSessions.length})` : ''}`],
             ['history', 'History'],
+            ...(isAdmin && onCreateSheets ? [['sheets', 'Count sheets'] as const] : []),
           ] as const).map(([id, label]) => (
             <button
               key={id}
@@ -529,6 +539,10 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
           </section>
 
         </div>
+      )}
+
+      {tab === 'sheets' && step === 'setup' && onCreateSheets && onEnterSheet && (
+        <CountSheets items={items} stock={stock} locations={locations} onCreate={onCreateSheets} onEnter={onEnterSheet} />
       )}
 
       {tab === 'history' && step === 'setup' && (
