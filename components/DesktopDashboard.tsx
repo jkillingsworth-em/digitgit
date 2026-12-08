@@ -18,6 +18,7 @@ interface DesktopDashboardProps {
     onAdminCategories: () => void;
     onAdminLocations: () => void;
     onDatabaseManagement: () => void;
+    onActivityClick?: () => void;
     onExceptionsClick?: () => void;
     onCycleCountClick?: () => void;
     onTotalSkuClick: () => void;
@@ -88,6 +89,7 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
     onMoveClick,
     onReceiveClick,
     onPrintLabelsClick,
+    onActivityClick,
 }) => {
     const [query, setQuery] = useState('');
 
@@ -248,9 +250,14 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
 
             {/* Recent activity */}
             <section className="mt-6 overflow-hidden rounded-lg border border-neutral-200 bg-white">
-                <div className="border-b border-neutral-200 px-5 py-4">
-                    <h2 className="!mb-0 text-base font-semibold text-em-ink">Recent activity</h2>
-                    <p className="text-[13px] text-neutral-500">Moves, counts and changes, newest first</p>
+                <div className="flex items-start justify-between gap-3 border-b border-neutral-200 px-5 py-4">
+                    <div>
+                        <h2 className="!mb-0 text-base font-semibold text-em-ink">Recent activity</h2>
+                        <p className="text-[13px] text-neutral-500">Moves, counts and changes, newest first</p>
+                    </div>
+                    {isAdmin && onActivityClick && (
+                        <button type="button" onClick={onActivityClick} className="shrink-0 text-sm font-semibold text-em-red hover:underline">View all</button>
+                    )}
                 </div>
                 <RecentActivity locations={locations} max={8} />
             </section>

@@ -12,6 +12,7 @@ import { ArrowDownTrayIcon } from './icons/ArrowDownTrayIcon';
 import { PencilSquareIcon } from './icons/PencilSquareIcon';
 import { ArrowRightLeftIcon } from './icons/ArrowRightLeftIcon';
 import { DocumentChartBarIcon } from './icons/DocumentChartBarIcon';
+import { ClockIcon } from './icons/ClockIcon';
 import { InventoryItem, Location } from '../types';
 
 type View =
@@ -26,6 +27,7 @@ type View =
     | 'admin-categories'
     | 'admin-locations'
     | 'admin-audit'
+    | 'admin-activity'
     | 'exceptions'
     | 'cycle-count'
     | 'inventory-management'
@@ -194,7 +196,7 @@ const NavigationView: React.FC<NavigationViewProps> = ({
     }, [items, categoryHierarchyDoc]);
 
     const dashboardViewSet = new Set<View>(['dashboard', 'dashboard-sku', 'dashboard-warehouse-load', 'dashboard-critical-alerts']);
-    const adminViewSet = new Set<View>(['admin-hub', 'admin-categories', 'admin-locations', 'admin-audit']);
+    const adminViewSet = new Set<View>(['admin-hub', 'admin-categories', 'admin-locations', 'admin-audit', 'admin-activity']);
 
     useEffect(() => {
         if (!isMobileMenuOpen) return;
@@ -370,6 +372,7 @@ const NavigationView: React.FC<NavigationViewProps> = ({
                         active={currentView === 'inventory-management' || currentView === 'admin-categories' || currentView === 'admin-locations'}
                         onClick={() => handleViewChange('inventory-management')}
                     />
+                    <SideItem icon={<ClockIcon className="h-4 w-4" />} label="Recent activity" active={currentView === 'admin-activity'} onClick={() => handleViewChange('admin-activity')} />
                     <SideItem icon={<DocumentChartBarIcon className="h-4 w-4" />} label="Database tools" active={currentView === 'admin-audit'} onClick={() => handleViewChange('admin-audit')} />
                 </>
             )}
