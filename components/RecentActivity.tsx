@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useEffect, useMemo } from 'react';
 import type { Location } from '../types';
 import { useDb } from '../context/DbContext';
 import { useActivity } from '../hooks/useActivity';
@@ -13,16 +13,26 @@ interface RecentActivityProps {
   itemId?: string;
   max?: number;
   emptyText?: string;
+  /** Only show one kind of event. */
+  kind?: 'move' | 'count' | 'admin';
+  /** Show the full date and time under the "time ago". */
+  showDate?: boolean;
+  /** Told how many events are showing, so a page can hide "Show older" at the end. */
+  onCountChange?: (count: number) => void;
 }
 
 /** Moves, cycle counts and admin changes, newest first. */
-const RecentActivity: React.FC<RecentActivityProps> = ({ locations, itemId, max = 8, emptyText = 'Nothing yet. Moves, counts and changes show up here.' }) => {
+const RecentActivity: React.FC<RecentActivityProps> = ({ locations, itemId, max = 8, emptyText = 'Nothing yet. Moves, counts and changes show up here.', kind, showDate = false, onCountChange }) => {
   const db = useDb();
   const { transfers, counts, adminRecords, error } = useActivity(db, { itemId, max: Math.max(max, 20) });
   const events = useMemo(() => {
     const names = new Map(locations.map(loc => [loc.id, loc.name]));
-    return buildActivity(transfers, counts, id => names.get(id) || id, itemId, adminRecords).slice(0, max);
-  }, [transfers, counts, adminRecords, locations, itemId, max]);
+    return buildActivity(transfers, counts, id => names.get(id) || id, itemId, adminRecords)
+      .filter(event => !kind || event.kind === kind)
+      .slice(0, max);
+  }, [transfers, counts, adminRecords, locations, itemId, max, kind]);
+
+  useEffect(() => { onCountChange?.(events.length); }, [events.length, onCountChange]);
 
   if (error) return <p className="px-5 py-4 text-sm text-neutral-500">Activity couldn’t be loaded.</p>;
   if (events.length === 0) return <p className="px-5 py-6 text-center text-sm text-neutral-500">{emptyText}</p>;
@@ -39,7 +49,8 @@ const RecentActivity: React.FC<RecentActivityProps> = ({ locations, itemId, max 
             <div className="truncate text-[13px] text-neutral-500">{event.detail}</div>
           </div>
           <div className="shrink-0 text-right text-xs text-neutral-500">
-            <div>{timeAgo(event.at)}</div>
+            <div title={event.at ? event.at.toLocaleString() : undefined}>{timeAgo(event.at)}</div>
+            {showDate && event.at && <div>{event.at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' })} · {event.at.toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' })}</div>}
             <div>{event.who}</div>
           </div>
         </li>

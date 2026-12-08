@@ -47,6 +47,7 @@ const BarcodeScannerModal = lazy(() => import('./components/BarcodeScannerModal'
 const BarcodeSheetModal = lazy(() => import('./components/PrintBarcodeModal'));
 const GenerateBarcodeSheetModal = lazy(() => import('./components/GenerateBarcodeSheetModal'));
 const DesktopDashboard = lazy(() => import('./components/DesktopDashboard'));
+const ActivityPage = lazy(() => import('./components/ActivityPage'));
 const DashboardMetricDetail = lazy(() => import('./components/DashboardMetricDetail'));
 const TailoredExportModal = lazy(() => import('./components/TailoredExportModal'));
 const SelectPrintLocationModal = lazy(() => import('./components/SelectPrintLocationModal'));
@@ -89,6 +90,7 @@ type ViewType =
   | 'admin-categories'
   | 'admin-locations'
   | 'admin-audit'
+  | 'admin-activity'
   | 'exceptions'
   | 'cycle-count'
   | 'inventory-management'
@@ -251,7 +253,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
   }, []);
   const [viewAsStaff, setViewAsStaff] = useState(false);
   const isAdmin = hasAdminClaim && !(canViewAsStaff && viewAsStaff);
-  const adminViews = new Set<ViewType>(['admin-hub', 'admin-categories', 'admin-locations', 'admin-audit', 'inventory-management', 'import-export']);
+  const adminViews = new Set<ViewType>(['admin-hub', 'admin-categories', 'admin-locations', 'admin-audit', 'admin-activity', 'inventory-management', 'import-export']);
   useEffect(() => {
     let active = true;
     void auth.currentUser?.getIdTokenResult().then(result => {
@@ -1958,6 +1960,7 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
                         onAdminCategories={() => setCurrentView('admin-categories')}
                         onAdminLocations={() => setCurrentView('admin-locations')}
                         onDatabaseManagement={() => setCurrentView('admin-audit')}
+                        onActivityClick={() => handleNavigationViewChange('admin-activity')}
                         onExceptionsClick={() => setCurrentView('exceptions')}
                         onCycleCountClick={() => setCurrentView('cycle-count')}
                         onTotalSkuClick={() => handleDashboardSummaryOpen('dashboard-sku')}
@@ -2070,6 +2073,10 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
                     </Suspense>
                   </div>
                 </div>
+              ) : currentView === 'admin-activity' && isAdmin ? (
+                <Suspense fallback={<div className="text-center py-20">Loading activity…</div>}>
+                  <ActivityPage locations={locations} />
+                </Suspense>
               ) : currentView === 'admin-audit' && isAdmin ? (
                 <Suspense fallback={<div className="text-center py-20">Loading audit tools...</div>}>
                   <DatabaseAudit

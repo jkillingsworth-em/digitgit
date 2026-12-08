@@ -207,6 +207,49 @@ const categoryPartsFromItem = (item: InventoryItem, doc?: Record<string, any>) =
     return { category, sub1: '', sub2: '', sub3: '' };
 };
 
+type StagedItemChange = {
+    originalId: string;
+    newId: string;
+    description: string;
+    category: string;
+    subCategory1: string[];
+    subCategory2: string[];
+    subCategory3: string;
+    subCategory: string;
+};
+
+// Returns the saved-change record for one product, or null when nothing differs.
+const buildItemChange = (original: InventoryItem, updated: EditableCategoryRow): StagedItemChange | null => {
+    const nextId = updated.id.toUpperCase().trim();
+    const nextDescription = updated.description.trim();
+    const nextCategory = updated.category.trim();
+    const nextSub1 = (updated.subCategory1 || []).map(value => value.trim()).filter(Boolean);
+    const nextSub2 = (updated.subCategory2 || []).map(value => value.trim()).filter(Boolean);
+    const nextSub3 = (updated.subCategory3 || '').trim();
+    const nextLegacy = legacyLeafFromParts(nextSub1[0] || '', nextSub2[0] || '', nextSub3);
+    const originalSub1 = original.subCategory1 || [];
+    const originalSub2 = original.subCategory2 || [];
+    const originalSub3 = (original.subCategory3 || '').trim();
+    const changed =
+        nextId !== original.id ||
+        nextDescription !== original.description ||
+        nextCategory !== (original.category || '').trim() ||
+        !sameStringArray(nextSub1, originalSub1) ||
+        !sameStringArray(nextSub2, originalSub2) ||
+        nextSub3 !== originalSub3;
+    if (!changed) return null;
+    return {
+        originalId: original.id,
+        newId: nextId,
+        description: nextDescription,
+        category: nextCategory,
+        subCategory1: nextSub1,
+        subCategory2: nextSub2,
+        subCategory3: nextSub3,
+        subCategory: nextLegacy,
+    };
+};
+
 const InventoryManagementModal: React.FC<InventoryManagementModalProps> = ({
     isOpen,
     embedded = false,
@@ -230,6 +273,7 @@ const InventoryManagementModal: React.FC<InventoryManagementModalProps> = ({
     const [mode, setMode] = useState<Mode>(normalizeMode(initialMode));
     const [effectiveDate, setEffectiveDate] = useState<string>(new Date().toISOString().split('T')[0]);
     const [isProcessing, setIsProcessing] = useState(false);
+    const [bulkSaveNotice, setBulkSaveNotice] = useState('');
 
     const [filterOpen, setFilterOpen] = useState(false);
     const [filterCategories, setFilterCategories] = useState<Set<string>>(new Set());
@@ -332,46 +376,9 @@ const InventoryManagementModal: React.FC<InventoryManagementModalProps> = ({
         return Object.entries(editRows)
             .map(([originalId, updated]) => {
                 const original = items.find(item => item.id === originalId);
-                if (!original) return null;
-                const nextId = updated.id.toUpperCase().trim();
-                const nextDescription = updated.description.trim();
-                const nextCategory = updated.category.trim();
-                const nextSub1 = (updated.subCategory1 || []).map(value => value.trim()).filter(Boolean);
-                const nextSub2 = (updated.subCategory2 || []).map(value => value.trim()).filter(Boolean);
-                const nextSub3 = (updated.subCategory3 || '').trim();
-                const nextLegacy = legacyLeafFromParts(nextSub1[0] || '', nextSub2[0] || '', nextSub3);
-                const originalSub1 = original.subCategory1 || [];
-                const originalSub2 = original.subCategory2 || [];
-                const originalSub3 = (original.subCategory3 || '').trim();
-                const changed =
-                    nextId !== original.id ||
-                    nextDescription !== original.description ||
-                    nextCategory !== (original.category || '').trim() ||
-                    !sameStringArray(nextSub1, originalSub1) ||
-                    !sameStringArray(nextSub2, originalSub2) ||
-                    nextSub3 !== originalSub3;
-                if (!changed) return null;
-                return {
-                    originalId: original.id,
-                    newId: nextId,
-                    description: nextDescription,
-                    category: nextCategory,
-                    subCategory1: nextSub1,
-                    subCategory2: nextSub2,
-                    subCategory3: nextSub3,
-                    subCategory: nextLegacy,
-                };
+                return original ? buildItemChange(original, updated) : null;
             })
-            .filter(Boolean) as Array<{
-                originalId: string;
-                newId: string;
-                description: string;
-                category: string;
-                subCategory1: string[];
-                subCategory2: string[];
-                subCategory3: string;
-                subCategory: string;
-            }>;
+            .filter(Boolean) as StagedItemChange[];
     }, [editRows, items]);
 
     const stagedBulkTransfers = useMemo(() => {
@@ -1300,11 +1307,12 @@ const InventoryManagementModal: React.FC<InventoryManagementModalProps> = ({
                 window.alert('Select one or more products first.');
                 return;
             }
+            // Start empty each time so a new selection never inherits the last category.
             setCategoryPickerTarget(target);
-            setCategoryPickerCategory(bulkCategory);
-            setCategoryPickerSub1(bulkSubCategory1);
-            setCategoryPickerSub2(bulkSubCategory2);
-            setCategoryPickerSub3(bulkSubCategory3);
+            setCategoryPickerCategory('');
+            setCategoryPickerSub1('');
+            setCategoryPickerSub2('');
+            setCategoryPickerSub3('');
             return;
         }
 
@@ -1344,39 +1352,53 @@ const InventoryManagementModal: React.FC<InventoryManagementModalProps> = ({
         setCategoryPickerSub3('');
     };
 
-    const applyBulkCategorySelection = (nextCategory: string, nextSub1: string, nextSub2: string, nextSub3: string) => {
-        if (!nextCategory) {
-            window.alert('Select a main category first.');
-            return false;
-        }
+    // Assign the picked category to every selected product and save right away,
+    // then clear the selection so the next group starts fresh.
+    const saveBulkCategory = async () => {
         if (selectedItemIds.size === 0) {
             window.alert('Select one or more products first.');
-            return false;
+            return;
         }
-
-        const normalized = normalizeCategorySelection(nextCategory, nextSub1, nextSub2, nextSub3);
-        pushHistory();
-        const selected = new Set(selectedItemIds);
-        setBulkCategory(normalized.category);
-        setBulkSubCategory1(normalized.subCategory1[0] || '');
-        setBulkSubCategory2(normalized.subCategory2[0] || '');
-        setBulkSubCategory3(normalized.subCategory3);
-        setEditRows(prev => {
-            const next = { ...prev };
-            items.forEach(item => {
-                if (!selected.has(item.id)) return;
-                const current = next[item.id] || getEditableRow(item);
-                next[item.id] = {
-                    ...current,
-                    category: normalized.category,
-                    subCategory1: normalized.subCategory1,
-                    subCategory2: normalized.subCategory2,
-                    subCategory3: normalized.subCategory3,
-                };
-            });
-            return next;
-        });
-        return true;
+        const normalized = normalizeCategorySelection(categoryPickerCategory, categoryPickerSub1, categoryPickerSub2, categoryPickerSub3);
+        const selected = items.filter(item => selectedItemIds.has(item.id));
+        const changes = selected
+            .map(item => buildItemChange(item, {
+                ...(editRows[item.id] || getEditableRow(item)),
+                category: normalized.category,
+                subCategory1: normalized.subCategory1,
+                subCategory2: normalized.subCategory2,
+                subCategory3: normalized.subCategory3,
+            }))
+            .filter(Boolean) as StagedItemChange[];
+        const pathText = formatCategoryPath(normalized.category, normalized.subCategory1[0] || '', normalized.subCategory2[0] || '', normalized.subCategory3);
+        if (changes.length > 0) {
+            if (changes.some(change => change.newId !== change.originalId)) {
+                window.alert('Some selected products also have an unsaved part number change. Save those first, then assign the category.');
+                return;
+            }
+            setIsProcessing(true);
+            try {
+                for (let start = 0; start < changes.length; start += 75) {
+                    await onSave('EDIT', { itemChanges: changes.slice(start, start + 75) }, effectiveDate);
+                }
+            } catch (err: any) {
+                window.alert(err?.message || 'Could not save the category.');
+                return;
+            } finally {
+                setIsProcessing(false);
+            }
+        }
+        const savedIds = new Set(selected.map(item => item.id));
+        setEditRows(prev => Object.fromEntries(Object.entries(prev).filter(([id]) => !savedIds.has(id))));
+        setSelectedItemIds(new Set());
+        setBulkCategory('');
+        setBulkSubCategory1('');
+        setBulkSubCategory2('');
+        setBulkSubCategory3('');
+        closeCategoryPicker();
+        setBulkSaveNotice(changes.length > 0
+            ? `Saved ${pathText} on ${changes.length} ${changes.length === 1 ? 'product' : 'products'}.`
+            : `The selected products were already in ${pathText}.`);
     };
 
     const commitCategoryPicker = () => {
@@ -1388,13 +1410,7 @@ const InventoryManagementModal: React.FC<InventoryManagementModalProps> = ({
         }
 
         if (categoryPickerTarget.type === 'bulk') {
-            const applied = applyBulkCategorySelection(
-                categoryPickerCategory,
-                categoryPickerSub1,
-                categoryPickerSub2,
-                categoryPickerSub3,
-            );
-            if (applied) closeCategoryPicker();
+            void saveBulkCategory();
             return;
         }
 
@@ -1778,6 +1794,17 @@ const InventoryManagementModal: React.FC<InventoryManagementModalProps> = ({
                 }
                 if (hasQtyChange) {
                     await onSave('AUDIT', stagedAuditEntries, effectiveDate);
+                }
+                if (embedded) {
+                    // Stay on the product list so the next change is one click away.
+                    setEditRows({});
+                    setAuditUpdates({});
+                    setAuditSubLocations({});
+                    setSelectedItemIds(new Set());
+                    setUndoStack([]);
+                    setRedoStack([]);
+                    setBulkSaveNotice(`Saved ${stagedItemEdits.length + stagedAuditEntries.length} ${stagedItemEdits.length + stagedAuditEntries.length === 1 ? 'change' : 'changes'}.`);
+                    return;
                 }
             } else if (mode === 'AUDIT') {
                 if (stagedAuditEntries.length === 0) throw new Error('No quantities changed.');
@@ -2574,7 +2601,7 @@ const InventoryManagementModal: React.FC<InventoryManagementModalProps> = ({
                         <div>
                             <div className="text-[13px] text-neutral-500">Admin</div>
                             <h1 className="text-[26px] font-bold leading-8 tracking-tight text-em-ink">Inventory management</h1>
-                            <p className="text-neutral-500">Edit products and quantities in place. Nothing is saved until you press Save.</p>
+                            <p className="text-neutral-500">Edit products and quantities in place, then press Save. Assigning a category to selected products saves right away.</p>
                         </div>
                         <label className="!mb-0 flex items-center gap-2 text-xs font-semibold text-neutral-600">
                             Effective date
@@ -2588,13 +2615,24 @@ const InventoryManagementModal: React.FC<InventoryManagementModalProps> = ({
                             <button type="button" onClick={() => { if (confirmLeave()) onOpenCatalog(); }} className={pageTabClass(false)}>Categories &amp; locations</button>
                         )}
                     </nav>
-                    {mode !== 'ADD' && unsavedCount > 0 && (
-                        <div className="mt-4 flex items-center gap-3 rounded-md bg-amber-100 px-4 py-2.5 text-sm font-medium text-amber-900" role="status">
-                            <span><b className="font-semibold">{unsavedCount} unsaved {unsavedCount === 1 ? 'change' : 'changes'}</b> · {stagedItemEdits.length} item {stagedItemEdits.length === 1 ? 'edit' : 'edits'} · {stagedAuditEntries.length} quantity {stagedAuditEntries.length === 1 ? 'update' : 'updates'}</span>
-                        </div>
-                    )}
                 </div>
             )}
+            {embedded && (<>
+                    {mode !== 'ADD' && bulkSaveNotice && unsavedCount === 0 && (
+                        <div className="mb-4 flex items-center justify-between gap-3 rounded-md bg-emerald-50 px-4 py-2.5 text-sm font-medium text-emerald-900" role="status">
+                            <span>{bulkSaveNotice}</span>
+                            <button type="button" onClick={() => setBulkSaveNotice('')} className="text-xs font-semibold text-emerald-800 hover:underline">Dismiss</button>
+                        </div>
+                    )}
+                    {mode !== 'ADD' && unsavedCount > 0 && (
+                        <div className="sticky top-2 z-30 mb-4 flex flex-wrap items-center justify-between gap-3 rounded-md bg-amber-100 px-4 py-2.5 text-sm font-medium text-amber-900 shadow-sm" role="status">
+                            <span><b className="font-semibold">{unsavedCount} unsaved {unsavedCount === 1 ? 'change' : 'changes'}</b> · {stagedItemEdits.length} item {stagedItemEdits.length === 1 ? 'edit' : 'edits'} · {stagedAuditEntries.length} quantity {stagedAuditEntries.length === 1 ? 'update' : 'updates'}</span>
+                            <button type="button" onClick={handleExecute} disabled={isProcessing} className="h-9 rounded-md bg-em-red px-4 text-sm font-semibold text-white hover:bg-em-red-dark disabled:opacity-50">
+                                {isProcessing ? 'Saving…' : `Save ${unsavedCount} ${unsavedCount === 1 ? 'change' : 'changes'}`}
+                            </button>
+                        </div>
+                    )}
+            </>)}
             <div className={embedded ? 'relative flex flex-col overflow-hidden rounded-lg border border-neutral-200 bg-white' : 'relative bg-white rounded-lg md:rounded-2xl shadow-2xl w-full max-w-6xl max-h-[95vh] md:h-[90vh] flex flex-col overflow-hidden animate-fade-in-down'}>
                 {!embedded && (<>
                 {isMobile && (mode === 'MOVE' || mode === 'AUDIT') && (
