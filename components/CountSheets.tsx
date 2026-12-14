@@ -4,7 +4,7 @@ import type { InventoryItem, Location, Stock } from '../types';
 import { useDb } from '../context/DbContext';
 import { auth } from '../firebase';
 import { DEFAULT_BIN, binLabel, locationCode } from '../utils/sageImport';
-import { MAX_SHEET_LINES, buildSheetLines, renderSheetsHtml, sheetId, type CountSheet } from '../utils/countSheets';
+import { MAX_SHEET_LINES, buildSheetLines, renderSheetsHtml, sheetCategory, sheetId, type CountSheet } from '../utils/countSheets';
 import { PrinterIcon } from './icons/PrinterIcon';
 
 interface CountSheetsProps {
@@ -57,7 +57,7 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
             {waiting.map(sheet => (
               <li key={sheet.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
                 <span className="font-mono text-sm font-semibold text-em-ink">{sheet.id}</span>
-                <span className="text-sm text-em-ink">{sheet.locationName}{sheet.bins.length ? ` · ${sheet.bins.length} bins` : ''}</span>
+                <span className="text-sm text-em-ink">{sheet.locationName}{sheet.categories?.length ? ` · ${sheet.categories.join(', ')}` : ''}{sheet.bins.length ? ` · ${sheet.bins.length} bins` : ''}</span>
                 <span className="text-xs text-neutral-500">{sheet.lines.length} parts · printed {new Date(sheet.printedAt).toLocaleDateString()}</span>
                 <span className="ml-auto flex gap-2">
                   <button type="button" onClick={() => printHtml(renderSheetsHtml([sheet]))} className="h-9 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold text-em-ink hover:bg-neutral-50">Reprint</button>
@@ -76,7 +76,7 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
             {entered.map(sheet => (
               <li key={sheet.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5 text-sm">
                 <span className="font-mono font-semibold text-em-ink">{sheet.id}</span>
-                <span>{sheet.locationName}</span>
+                <span>{sheet.locationName}{sheet.categories?.length ? ` · ${sheet.categories.join(', ')}` : ''}</span>
                 <span className="text-xs text-neutral-500">counted by {sheet.countedBy || '—'} · entered {sheet.enteredAt ? new Date(sheet.enteredAt).toLocaleString() : ''}</span>
               </li>
             ))}
@@ -90,19 +90,34 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
 const PrintSheets: React.FC<{ items: InventoryItem[]; stock: Stock[]; locations: Location[]; onCreate: CountSheetsProps['onCreate'] }> = ({ items, stock, locations, onCreate }) => {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [binsFor, setBinsFor] = useState<Set<string>>(new Set());
+  const [categoriesFor, setCategoriesFor] = useState<Set<string>>(new Set());
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
   const counts = useMemo(() => new Map(locations.map(loc => [loc.id, buildSheetLines(loc.id, items, stock).length])), [locations, items, stock]);
   const single = picked.size === 1 ? locations.find(loc => picked.has(loc.id)) : undefined;
+  const pickedCategories = useMemo(() => Array.from(categoriesFor).sort(), [categoriesFor]);
+  // Main categories with stock in the picked locations, and how many parts each would put on the sheets.
+  const categoryOptions = useMemo(() => {
+    const itemById = new Map(items.map(item => [item.id, item]));
+    const tally = new Map<string, number>();
+    locations.filter(loc => picked.has(loc.id)).forEach(loc => {
+      buildSheetLines(loc.id, items, stock).forEach(line => {
+        const category = sheetCategory(itemById.get(line.itemId));
+        tally.set(category, (tally.get(category) || 0) + 1);
+      });
+    });
+    return Array.from(tally.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+  }, [locations, picked, items, stock]);
   const singleBins = useMemo(() => {
     if (!single) return [];
     const bins = new Map<string, number>();
-    buildSheetLines(single.id, items, stock).forEach(line => bins.set(line.bin, (bins.get(line.bin) || 0) + 1));
+    buildSheetLines(single.id, items, stock, [], pickedCategories).forEach(line => bins.set(line.bin, (bins.get(line.bin) || 0) + 1));
     return Array.from(bins.entries());
-  }, [single, items, stock]);
+  }, [single, items, stock, pickedCategories]);
 
-  const toggle = (id: string) => { setPicked(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); setBinsFor(new Set()); };
+  const toggle = (id: string) => { setPicked(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); setBinsFor(new Set()); setCategoriesFor(new Set()); };
+  const toggleCategory = (category: string) => { setCategoriesFor(prev => { const next = new Set(prev); if (next.has(category)) next.delete(category); else next.add(category); return next; }); setBinsFor(new Set()); };
 
   const print = async () => {
     setError('');
@@ -114,22 +129,24 @@ const PrintSheets: React.FC<{ items: InventoryItem[]; stock: Stock[]; locations:
         locationId: loc.id,
         locationName: loc.name,
         bins,
+        ...(pickedCategories.length ? { categories: pickedCategories } : {}),
         printedAt: now.toISOString(),
         printedBy: auth.currentUser?.email || '',
         status: 'printed' as const,
-        lines: buildSheetLines(loc.id, items, stock, bins),
+        lines: buildSheetLines(loc.id, items, stock, bins, pickedCategories),
       };
     });
     const empty = sheets.filter(s => s.lines.length === 0);
     const tooBig = sheets.filter(s => s.lines.length > MAX_SHEET_LINES);
-    if (empty.length) { setError(`${empty.map(s => s.locationName).join(', ')} has no stock to count.`); return; }
-    if (tooBig.length) { setError(`${tooBig.map(s => `${s.locationName} has ${s.lines.length} parts`).join('; ')}. A sheet can hold ${MAX_SHEET_LINES}; print it in parts by choosing bins.`); return; }
+    if (empty.length) { setError(`${empty.map(s => s.locationName).join(', ')} has no stock to count${pickedCategories.length ? ' in the picked categories' : ''}.`); return; }
+    if (tooBig.length) { setError(`${tooBig.map(s => `${s.locationName} has ${s.lines.length} parts`).join('; ')}. A sheet can hold ${MAX_SHEET_LINES}; print it in parts by choosing categories or bins.`); return; }
     setBusy(true);
     try {
       await onCreate(sheets);
       printHtml(renderSheetsHtml(sheets));
       setPicked(new Set());
       setBinsFor(new Set());
+      setCategoriesFor(new Set());
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save the sheets.');
     } finally {
@@ -141,7 +158,7 @@ const PrintSheets: React.FC<{ items: InventoryItem[]; stock: Stock[]; locations:
     <section className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
       <div className="border-b border-neutral-200 px-5 py-3">
         <h2 className="!mb-0 text-base font-semibold text-em-ink">Print count sheets</h2>
-        <p className="text-[13px] text-neutral-500">For a planned count when nothing is being moved. Sheets are blind (no app quantities) and list every part with stock, by bin. One sheet per location.</p>
+        <p className="text-[13px] text-neutral-500">For a planned count when nothing is being moved. Sheets are blind (no app quantities) and list every part with stock, by bin. One sheet per location. Pick categories to count only those parts.</p>
       </div>
       <div className="space-y-4 px-5 py-4">
         <div className="flex flex-wrap gap-2">
@@ -151,6 +168,18 @@ const PrintSheets: React.FC<{ items: InventoryItem[]; stock: Stock[]; locations:
             </button>
           ))}
         </div>
+        {categoryOptions.length > 1 && (
+          <div>
+            <div className="mb-2 text-sm text-neutral-600">Only count some categories? Pick them (none picked = every category).</div>
+            <div className="flex flex-wrap gap-1.5">
+              {categoryOptions.map(([category, n]) => (
+                <button key={category} type="button" onClick={() => toggleCategory(category)} aria-pressed={categoriesFor.has(category)} className={`rounded border px-2 py-1 text-xs font-semibold ${categoriesFor.has(category) ? 'border-em-red bg-red-50 text-em-red' : 'border-neutral-300 bg-white text-em-ink'}`}>
+                  {category} <span className="font-normal opacity-60">{n}</span>
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
         {single && singleBins.length > 1 && (
           <div>
             <div className="mb-2 text-sm text-neutral-600">Splitting {single.name} between people? Pick the bins for this sheet (none picked = whole location).</div>
@@ -235,7 +264,7 @@ const SheetEntry: React.FC<{ sheet: CountSheet; items: InventoryItem[]; stock: S
         <div>
           <button type="button" onClick={onDone} className="text-[13px] text-neutral-500 hover:text-em-red">← Count sheets</button>
           <h2 className="!mb-0 text-lg font-bold text-em-ink">Enter sheet <span className="font-mono">{sheet.id}</span></h2>
-          <p className="text-sm text-neutral-600">{sheet.locationName} · {sheet.lines.length} parts · printed {new Date(sheet.printedAt).toLocaleString()}</p>
+          <p className="text-sm text-neutral-600">{sheet.locationName}{sheet.categories?.length ? ` · ${sheet.categories.join(', ')}` : ''} · {sheet.lines.length} parts · printed {new Date(sheet.printedAt).toLocaleString()}</p>
         </div>
         <label className="!mb-0 text-sm text-neutral-600">Counted by
           <input value={countedBy} onChange={e => setCountedBy(e.target.value)} placeholder="Name on the sheet" className="form-control mt-1 !w-64" />

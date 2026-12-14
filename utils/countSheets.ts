@@ -1,7 +1,13 @@
 /** Printable physical count sheets: what goes on a sheet, its ID, and the printable page. */
 import { DEFAULT_BIN, binLabel } from './sageImport.ts';
 
-interface ItemLike { id: string; description?: string }
+interface ItemLike { id: string; description?: string; category?: string }
+
+/** Label used for parts with no main category. */
+export const UNCATEGORIZED = 'NO CATEGORY';
+
+/** A part's main category as shown on count sheets (upper case, or NO CATEGORY). */
+export const sheetCategory = (item?: ItemLike) => (item?.category || '').trim().toUpperCase() || UNCATEGORIZED;
 interface StockLike { itemId: string; locationId: string; quantity: number; source?: string; subLocationDetail?: string }
 
 export interface CountSheetLine {
@@ -19,6 +25,8 @@ export interface CountSheet {
   locationName: string;
   /** Bins this sheet covers, or empty for the whole location. */
   bins: string[];
+  /** Main categories this sheet covers, or empty/missing for every category. */
+  categories?: string[];
   printedAt: string;
   printedBy: string;
   status: 'printed' | 'entered';
@@ -31,13 +39,18 @@ export interface CountSheet {
 
 export const MAX_SHEET_LINES = 400;
 
-/** Parts with on-hand stock at a location (optionally only some bins), sorted by bin (DEFAULT first) then item code. */
-export function buildSheetLines(locationId: string, items: ItemLike[], stock: StockLike[], bins: string[] = []): CountSheetLine[] {
+/**
+ * Parts with on-hand stock at a location, optionally only some bins and/or main categories,
+ * sorted by bin (DEFAULT first) then item code.
+ */
+export function buildSheetLines(locationId: string, items: ItemLike[], stock: StockLike[], bins: string[] = [], categories: string[] = []): CountSheetLine[] {
   const wanted = new Set(bins.map(b => b.trim().toUpperCase()));
-  const names = new Map(items.map(i => [i.id, i.description || '']));
+  const wantedCategories = new Set(categories.map(c => c.trim().toUpperCase()));
+  const byId = new Map(items.map(i => [i.id, i]));
   return stock
     .filter(s => s.locationId === locationId && s.source !== 'PO' && s.quantity > 0)
-    .map(s => ({ itemId: s.itemId, description: names.get(s.itemId) || '', bin: (s.subLocationDetail || '').trim().toUpperCase() || DEFAULT_BIN, bookQty: s.quantity }))
+    .filter(s => wantedCategories.size === 0 || wantedCategories.has(sheetCategory(byId.get(s.itemId))))
+    .map(s => ({ itemId: s.itemId, description: byId.get(s.itemId)?.description || '', bin: (s.subLocationDetail || '').trim().toUpperCase() || DEFAULT_BIN, bookQty: s.quantity }))
     .filter(line => wanted.size === 0 || wanted.has(line.bin))
     .sort((a, b) =>
       (a.bin === DEFAULT_BIN ? -1 : b.bin === DEFAULT_BIN ? 1 : a.bin.localeCompare(b.bin, undefined, { numeric: true }))
@@ -65,8 +78,8 @@ export function renderSheetsHtml(sheets: CountSheet[], blankRows = 12): string {
 <table>
 <thead>
 <tr><th colspan="6" class="head">
-  <div class="top"><div><div class="title">Physical count · ${esc(sheet.locationName)}</div>
-  <div class="sub">${sheet.bins.length ? `Bins: ${esc(sheet.bins.map(b => binLabel(sheet.locationName, b)).join(', '))}` : 'Whole location'} · ${sheet.lines.length} parts · printed ${esc(date)}</div></div>
+  <div class="top"><div><div class="title">Physical count · ${esc(sheet.locationName)}${sheet.categories?.length === 1 ? ` · ${esc(sheet.categories[0])}` : ''}</div>
+  <div class="sub">${sheet.categories?.length ? `Categories: ${esc(sheet.categories.join(', '))} · ` : ''}${sheet.bins.length ? `Bins: ${esc(sheet.bins.map(b => binLabel(sheet.locationName, b)).join(', '))}` : sheet.categories?.length ? 'All bins' : 'Whole location'} · ${sheet.lines.length} parts · printed ${esc(date)}</div></div>
   <div class="id">Sheet <b>${esc(sheet.id)}</b></div></div>
   <div class="fill">Counted by: <span></span> Date: <span class="short"></span> Checked by: <span></span></div>
   <div class="rules">Count what is physically there. Write 0 if none. Leave blank only if you did not count it. Parts found that are not listed go in the empty rows at the end.</div>
