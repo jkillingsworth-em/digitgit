@@ -34,3 +34,27 @@ test('printed sheet is blind, escaped, and has blank rows for found parts', () =
   assert.ok(!/>3<|>5</.test(html.replace(/<td class="n">\d+<\/td>/g, '')), 'book quantities are not printed');
   assert.equal((html.match(/class="blank"/g) || []).length, 3);
 });
+
+test('count sheets can be limited to main categories', () => {
+  const items = [
+    { id: 'D1', description: 'Amber digit', category: 'Digits' },
+    { id: 'D2', description: 'Red digit', category: 'DIGITS' },
+    { id: 'L1', description: 'LED module', category: 'LED MODULES' },
+    { id: 'X1', description: 'Loose part' },
+  ];
+  const stock = [
+    { itemId: 'D1', locationId: 'wh-j', quantity: 4, subLocationDetail: 'ROW-R' },
+    { itemId: 'D2', locationId: 'wh-j', quantity: 2 },
+    { itemId: 'L1', locationId: 'wh-j', quantity: 9 },
+    { itemId: 'X1', locationId: 'wh-j', quantity: 1 },
+    { itemId: 'D1', locationId: 'b', quantity: 3 },
+  ];
+  assert.deepEqual(buildSheetLines('wh-j', items, stock, [], ['DIGITS']).map(l => l.itemId), ['D2', 'D1']);
+  assert.deepEqual(buildSheetLines('wh-j', items, stock, ['ROW-R'], ['digits']).map(l => l.itemId), ['D1']);
+  assert.deepEqual(buildSheetLines('wh-j', items, stock, [], ['NO CATEGORY']).map(l => l.itemId), ['X1']);
+  const sheet = { id: 'J-1214-AAA', locationId: 'wh-j', locationName: 'WAREHOUSE J', bins: [], categories: ['DIGITS'], printedAt: '2026-12-14T15:00:00Z', printedBy: 'a', status: 'printed', lines: buildSheetLines('wh-j', items, stock, [], ['DIGITS']) };
+  const html = renderSheetsHtml([sheet]);
+  assert.match(html, /Physical count · WAREHOUSE J · DIGITS/);
+  assert.match(html, /Categories: DIGITS · All bins/);
+  assert.doesNotMatch(html, /LED module/);
+});
