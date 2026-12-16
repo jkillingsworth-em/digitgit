@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NOT_SET, buildSheetLines, categoryChoices, categoryPathLabel, renderSheetsHtml, sheetIdFor, sheetIdPrefix } from '../utils/countSheets.ts';
+import { NOT_SET, buildSheetLines, categoryChoices, categoryPathLabel, missingLevels, renderSheetsHtml, sheetIdFor, sheetIdPrefix, sheetPages, sheetUrl } from '../utils/countSheets.ts';
 
 const items = [{ id: 'P2', description: 'Second' }, { id: 'P1', description: 'First <b>' }, { id: 'P3', description: 'Third' }];
 const stock = [
@@ -80,4 +80,45 @@ test('category choices show each level with counts and a Not set choice', () => 
   const html = renderSheetsHtml([sheet]);
   assert.match(html, /Physical count · WAREHOUSE K · DIGITS → OUTDOOR/);
   assert.doesNotMatch(html, /Indoor amber digit/);
+});
+
+const pageLines = n => Array.from({ length: n }, (_, i) => ({ itemId: `P${String(i).padStart(3, '0')}`, description: 'part', bin: i < 3 ? 'A1' : i < 5 ? 'B2' : 'C3', bookQty: 1 }));
+
+test('sheets split into numbered pages with bin dividers and the Unlisted Parts heading kept with its rows', () => {
+  const pages = sheetPages({ lines: pageLines(30) }, 12, 28);
+  assert.equal(pages.length, 2);
+  assert.equal(pages[0].length, 28);
+  const flat = pages.flat();
+  assert.deepEqual(flat.filter(r => r.kind === 'line' && r.binBreak).map(r => r.line.itemId), ['P003', 'P005']);
+  assert.equal(pages[1][0].binBreak, false, 'no divider at the top of a page');
+  // 27 parts: the heading would be the last row of page 1, so it moves to page 2.
+  const tight = sheetPages({ lines: pageLines(27) }, 3, 28);
+  assert.equal(tight[0].length, 27);
+  assert.equal(tight[1][0].kind, 'sep');
+
+  const sheet = { id: 'K-121626-01', locationId: 'wh-k', locationName: 'WAREHOUSE K', bins: [], printedAt: '2026-12-16T15:00:00Z', printedBy: 'a', status: 'printed', lines: pageLines(30) };
+  const html = renderSheetsHtml([sheet], 12, { qrSvgs: { 'K-121626-01': '<svg id="qr"></svg>' }, rowsPerPage: 28 });
+  assert.equal((html.match(/Page 1 of 2/g) || []).length, 2, 'page number in the heading and footer');
+  assert.ok(html.includes('Page 2 of 2'));
+  assert.equal((html.match(/Sheet K-121626-01 · Page/g) || []).length, 2, 'sheet number in every footer');
+  assert.equal((html.match(/<svg id="qr">/g) || []).length, 2, 'QR code on every page');
+  assert.equal((html.match(/class="line binbreak"/g) || []).length, 2);
+  assert.match(html, /tr\.line:nth-child\(even\) td\{background/);
+});
+
+test('sheet QR codes link straight to the sheet', () => {
+  assert.equal(sheetUrl('https://digitgit.vercel.app/', 'J-121426-01'), 'https://digitgit.vercel.app/?sheet=J-121426-01');
+});
+
+test('missing levels finds parts a level short of their neighbours', () => {
+  const found = missingLevels([
+    ...catItems,
+    { id: 'L2', description: 'LED strip', category: 'LED MODULES', subCategory1: ['STRIP'] },
+    { id: 'E1', description: 'Board', category: 'ETN', subCategory1: ['BOARDS'] },
+  ]);
+  assert.deepEqual(found.map(f => [f.itemId, f.path.join('/'), f.level]), [
+    ['X1', '', 0],
+    ['D3', 'DIGITS/OUTDOOR', 2],
+    ['L1', 'LED MODULES', 1],
+  ]);
 });

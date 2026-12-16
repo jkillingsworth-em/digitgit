@@ -1,10 +1,11 @@
 import React, { useEffect, useMemo, useState } from 'react';
-import { collection, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import { collection, doc, getDoc, limit, onSnapshot, orderBy, query } from 'firebase/firestore';
+import QRCode from 'qrcode';
 import type { InventoryItem, Location, Stock } from '../types';
 import { useDb } from '../context/DbContext';
 import { auth } from '../firebase';
 import { DEFAULT_BIN, binLabel, locationCode } from '../utils/sageImport';
-import { MAX_SHEET_LINES, NOT_SET, buildSheetLines, categoryChoices, categoryPathLabel, matchesCategoryPath, renderSheetsHtml, sheetCategoryLabel, type CategoryChoice, type CountSheet } from '../utils/countSheets';
+import { MAX_SHEET_LINES, NOT_SET, buildSheetLines, categoryChoices, categoryPathLabel, matchesCategoryPath, renderSheetsHtml, sheetCategoryLabel, sheetUrl, type CategoryChoice, type CountSheet } from '../utils/countSheets';
 import { PrinterIcon } from './icons/PrinterIcon';
 
 interface CountSheetsProps {
@@ -14,7 +15,23 @@ interface CountSheetsProps {
   /** Saves the sheets, giving each its numbered ID, and returns them as saved. */
   onCreate: (sheets: CountSheet[]) => Promise<CountSheet[]>;
   onEnter: (sheet: CountSheet, entries: { itemId: string; bin: string; countedQty: number }[], countedBy: string) => Promise<{ approved: boolean; message: string }>;
+  /** Sheet number from a scanned QR code: open its Enter counts screen. */
+  openSheetId?: string;
+  onOpenedSheet?: () => void;
 }
+
+/** Prints sheets with a QR code on each page that opens the sheet's Enter counts screen. */
+const printSheets = async (sheets: CountSheet[]) => {
+  const qrSvgs: Record<string, string> = {};
+  await Promise.all(sheets.map(async sheet => {
+    try {
+      qrSvgs[sheet.id] = await QRCode.toString(sheetUrl(window.location.origin, sheet.id), { type: 'svg', margin: 0, errorCorrectionLevel: 'M' });
+    } catch (err) {
+      console.error('Could not make the QR code for', sheet.id, err);
+    }
+  }));
+  printHtml(renderSheetsHtml(sheets, 12, { qrSvgs }));
+};
 
 const printHtml = (html: string) => {
   const win = window.open('', '', 'height=900,width=1000');
@@ -25,7 +42,7 @@ const printHtml = (html: string) => {
 };
 
 /** Paper count sheets for planned counts: print them, then enter and approve each one when it comes back. */
-const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCreate, onEnter }) => {
+const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCreate, onEnter, openSheetId, onOpenedSheet }) => {
   const db = useDb();
   const [sheets, setSheets] = useState<CountSheet[]>([]);
   useEffect(() => onSnapshot(
@@ -35,6 +52,24 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
   ), [db]);
 
   const [entering, setEntering] = useState<CountSheet | null>(null);
+  const [scanNotice, setScanNotice] = useState('');
+  // A scanned sheet QR code: load that sheet (it may be older than the list above) and open it.
+  useEffect(() => {
+    if (!openSheetId) return;
+    let active = true;
+    getDoc(doc(db, 'countSheets', openSheetId)).then(snap => {
+      if (!active) return;
+      const sheet = snap.exists() ? (snap.data() as CountSheet) : null;
+      if (!sheet) setScanNotice(`Sheet ${openSheetId} was not found.`);
+      else if (sheet.status === 'entered') setScanNotice(`Sheet ${openSheetId} was already entered${sheet.enteredAt ? ` on ${new Date(sheet.enteredAt).toLocaleString()}` : ''}${sheet.enteredBy ? ` by ${sheet.enteredBy}` : ''}.`);
+      else { setScanNotice(''); setEntering(sheet); }
+    }).catch(err => {
+      console.error('Could not open scanned sheet', err);
+      if (active) setScanNotice(`Could not open sheet ${openSheetId}.`);
+    }).finally(() => { if (active) onOpenedSheet?.(); });
+    return () => { active = false; };
+  }, [db, openSheetId, onOpenedSheet]);
+
   if (entering) {
     const live = sheets.find(s => s.id === entering.id) || entering;
     return <SheetEntry sheet={live} items={items} stock={stock} onEnter={onEnter} onDone={() => setEntering(null)} />;
@@ -44,6 +79,7 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
   const entered = sheets.filter(s => s.status === 'entered').slice(0, 15);
   return (
     <div className="space-y-5">
+      {scanNotice && <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900">{scanNotice}</p>}
       <PrintSheets items={items} stock={stock} locations={locations} onCreate={onCreate} />
 
       <section className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
@@ -61,7 +97,7 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
                 <span className="text-sm text-em-ink">{sheet.locationName}{sheetCategoryLabel(sheet) ? ` · ${sheetCategoryLabel(sheet)}` : ''}{sheet.bins.length ? ` · ${sheet.bins.length} bins` : ''}</span>
                 <span className="text-xs text-neutral-500">{sheet.lines.length} parts · printed {new Date(sheet.printedAt).toLocaleDateString()}</span>
                 <span className="ml-auto flex gap-2">
-                  <button type="button" onClick={() => printHtml(renderSheetsHtml([sheet]))} className="h-9 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold text-em-ink hover:bg-neutral-50">Reprint</button>
+                  <button type="button" onClick={() => void printSheets([sheet])} className="h-9 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold text-em-ink hover:bg-neutral-50">Reprint</button>
                   <button type="button" onClick={() => setEntering(sheet)} className="h-9 rounded-md bg-em-red px-3 text-sm font-semibold text-white hover:bg-em-red-dark">Enter counts</button>
                 </span>
               </li>
@@ -150,7 +186,7 @@ const PrintSheets: React.FC<{ items: InventoryItem[]; stock: Stock[]; locations:
     setBusy(true);
     try {
       const saved = await onCreate(sheets);
-      printHtml(renderSheetsHtml(saved));
+      await printSheets(saved);
       setPicked(new Set());
       setBinsFor(new Set());
       setCategoryPath([]);

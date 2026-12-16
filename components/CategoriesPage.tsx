@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import type { InventoryItem, Location, Stock } from '../types';
 import { NO_CATEGORY, childrenOf, itemsInPath } from '../utils/browse';
 import { locationCode } from '../utils/sageImport';
+import { missingLevels } from '../utils/countSheets';
 import { TagIcon } from './icons/TagIcon';
 import { PencilSquareIcon } from './icons/PencilSquareIcon';
 
@@ -28,6 +29,8 @@ const title = (value: string) => value;
 const CategoriesPage: React.FC<CategoriesPageProps> = ({ items, stock, locations, hierarchy, isAdmin, onOpenList, onOpenItem, onManage }) => {
   const [path, setPath] = useState<string[]>([]);
   const [find, setFind] = useState('');
+  const [showMissing, setShowMissing] = useState(false);
+  const missing = useMemo(() => (isAdmin ? missingLevels(items) : []), [isAdmin, items]);
 
   const columns = useMemo(() => {
     const cols: { level: number; names: { name: string; count: number }[] }[] = [];
@@ -86,12 +89,48 @@ const CategoriesPage: React.FC<CategoriesPageProps> = ({ items, stock, locations
           <h1 className="!mb-1 text-[28px] font-bold leading-9 text-em-ink">Categories</h1>
           <p className="text-neutral-600">{mainCount} main categories · {fmt(items.length)} parts</p>
         </div>
-        {isAdmin && onManage && (
-          <button type="button" onClick={onManage} className="flex h-11 items-center gap-2 self-start rounded-md border border-neutral-300 bg-white px-4 text-sm font-semibold text-em-ink hover:bg-neutral-50 md:self-auto">
-            <PencilSquareIcon className="h-4 w-4" /> Manage
-          </button>
-        )}
+        <div className="flex flex-wrap gap-2 self-start md:self-auto">
+          {isAdmin && missing.length > 0 && (
+            <button type="button" aria-expanded={showMissing} onClick={() => setShowMissing(v => !v)} className={`flex h-11 items-center gap-2 rounded-md border px-4 text-sm font-semibold ${showMissing ? 'border-amber-400 bg-amber-100 text-amber-900' : 'border-amber-300 bg-amber-50 text-amber-900 hover:bg-amber-100'}`}>
+              Missing levels <span className="rounded-full bg-amber-200 px-2 py-0.5 text-xs tabular-nums">{fmt(missing.length)}</span>
+            </button>
+          )}
+          {isAdmin && onManage && (
+            <button type="button" onClick={onManage} className="flex h-11 items-center gap-2 rounded-md border border-neutral-300 bg-white px-4 text-sm font-semibold text-em-ink hover:bg-neutral-50">
+              <PencilSquareIcon className="h-4 w-4" /> Manage
+            </button>
+          )}
+        </div>
       </div>
+
+      {showMissing && missing.length > 0 && (
+        <section className="overflow-clip rounded-lg border border-amber-300 bg-white">
+          <div className="flex flex-col gap-1 border-b border-amber-200 bg-amber-50 px-5 py-3 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <h2 className="!mb-0 text-base font-semibold text-em-ink">Missing levels ({fmt(missing.length)})</h2>
+              <p className="text-[13px] text-neutral-600">Parts that stop a level short of other parts in the same category, e.g. an outdoor digit with no colour. Click a part to fix it.</p>
+            </div>
+            <button type="button" onClick={() => setShowMissing(false)} className="self-start text-sm font-semibold text-neutral-600 hover:text-em-red sm:self-auto">Close</button>
+          </div>
+          <div className="max-h-[60vh] overflow-auto">
+            <table className="min-w-full text-sm">
+              <thead className="sticky top-0 z-10 bg-em-page text-left text-xs font-semibold text-neutral-600 shadow-[inset_0_-1px_0_#e5e5e5]">
+                <tr><th className="px-5 py-2.5">Item code</th><th className="px-5 py-2.5">Description</th><th className="px-5 py-2.5">Category so far</th><th className="px-5 py-2.5">Missing</th></tr>
+              </thead>
+              <tbody className="divide-y divide-neutral-200">
+                {missing.map(row => (
+                  <tr key={row.itemId} onClick={() => onOpenItem(row.itemId)} className="cursor-pointer hover:bg-neutral-50">
+                    <td className="whitespace-nowrap px-5 py-2.5 text-sm font-bold text-neutral-900">{row.itemId}</td>
+                    <td className="px-5 py-2.5 font-semibold text-em-ink">{row.description}</td>
+                    <td className="px-5 py-2.5 text-neutral-700">{row.path.length ? row.path.map(title).join(' › ') : <span className="text-neutral-400">None</span>}</td>
+                    <td className="whitespace-nowrap px-5 py-2.5"><span className="rounded-full bg-amber-100 px-2.5 py-0.5 text-xs font-semibold text-amber-900">{LEVELS[row.level]}</span></td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        </section>
+      )}
 
       <section className="overflow-clip rounded-lg border border-neutral-200 bg-white">
         <div className="flex flex-col gap-3 border-b border-neutral-200 px-5 py-3 md:flex-row md:items-center md:justify-between">
