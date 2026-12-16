@@ -93,12 +93,19 @@ export interface CountSheet {
   categories?: string[];
   printedAt: string;
   printedBy: string;
-  status: 'printed' | 'entered';
+  status: 'printed' | 'entered' | 'voided';
   lines: CountSheetLine[];
   enteredAt?: string;
   enteredBy?: string;
   countedBy?: string;
   sessionId?: string;
+  /** Set when a sheet that won't be counted is voided. */
+  voidedAt?: string;
+  voidedBy?: string;
+  voidReason?: string;
+  /** Set when its approved count was undone and the sheet went back to be entered again. */
+  reopenedAt?: string;
+  reopenedBy?: string;
 }
 
 export const MAX_SHEET_LINES = 400;

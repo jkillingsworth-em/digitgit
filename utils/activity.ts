@@ -15,9 +15,11 @@ export interface CountRecord {
   locationId: string;
   countedBy?: string;
   completedAt?: string;
-  status?: 'pending' | 'approved' | 'rejected';
+  status?: 'pending' | 'approved' | 'rejected' | 'reversed';
   reviewedBy?: string;
   reviewedAt?: string;
+  reversedBy?: string;
+  reversedAt?: string;
   lines?: { itemId: string; bookQty: number; countedQty: number }[];
 }
 
@@ -39,7 +41,7 @@ export interface ActivityEvent {
   who: string;
   title: string;
   detail: string;
-  status?: 'pending' | 'approved' | 'rejected';
+  status?: 'pending' | 'approved' | 'rejected' | 'reversed';
   /** Everything a search should look through (all lines of an admin change, part numbers…). */
   searchText?: string;
 }
@@ -95,10 +97,12 @@ export function buildActivity(
     });
   });
   counts.forEach(c => {
-    const at = toDate(c.reviewedAt || c.completedAt);
+    const at = toDate(c.reversedAt || c.reviewedAt || c.completedAt);
     if (!at) return;
     const status = c.status || 'pending';
-    const outcome = status === 'approved' ? `approved by ${personName(c.reviewedBy)}` : status === 'rejected' ? `rejected by ${personName(c.reviewedBy)}` : 'waiting for approval';
+    const outcome = status === 'approved' ? `approved by ${personName(c.reviewedBy)}`
+      : status === 'rejected' ? `rejected by ${personName(c.reviewedBy)}`
+      : status === 'reversed' ? `approved, then undone by ${personName(c.reversedBy)}` : 'waiting for approval';
     if (forItemId) {
       const line = (c.lines || []).find(l => l.itemId === forItemId);
       if (!line) return;
