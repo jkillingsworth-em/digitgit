@@ -41,6 +41,9 @@ interface CycleCountViewProps {
   /** Admins: paper count sheets (print, then enter and approve). */
   onCreateSheets?: (sheets: CountSheet[]) => Promise<CountSheet[]>;
   onEnterSheet?: (sheet: CountSheet, entries: { itemId: string; bin: string; countedQty: number }[], countedBy: string) => Promise<{ approved: boolean; message: string }>;
+  /** Admins: void a printed sheet, and undo an approved count (returns what happened). */
+  onVoidSheet?: (sheet: CountSheet, reason: string) => Promise<void>;
+  onUndoCount?: (sessionId: string, reason: string) => Promise<string>;
   /** Sheet number from a scanned QR code: opens on Count sheets with that sheet ready to enter. */
   openSheetId?: string;
   onOpenedSheet?: () => void;
@@ -83,6 +86,8 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
   preset,
   openSheetId,
   onOpenedSheet,
+  onVoidSheet,
+  onUndoCount,
   onClearPreset,
   onCreateSheets,
   onEnterSheet,
@@ -137,6 +142,10 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
           lines: Array.isArray(data.lines) ? data.lines : [],
           posted: data.posted === true,
           status: data.status || (data.posted === true ? 'approved' : 'pending'),
+          reviewedAt: data.reviewedAt,
+          reversedAt: data.reversedAt,
+          reversedBy: data.reversedBy,
+          reverseReason: data.reverseReason,
         };
       });
       setRecentSessions(rows);
@@ -157,6 +166,18 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
       void loadRecent();
     }
   }, [step, tab, loadRecent]);
+
+  const [undoingId, setUndoingId] = useState('');
+  const [undoMessage, setUndoMessage] = useState<{ ok: boolean; text: string } | null>(null);
+  const undoCount = async (session: CycleCountSession) => {
+    if (!onUndoCount) return;
+    const reason = window.prompt(`Undo this count of ${(session.lines || []).length} parts at ${locLabel(session.locationId)}?\n\nEvery part goes back to the quantity and bin it had before the count was approved. If any part has changed since, nothing is undone.\n\nReason (optional):`, '');
+    if (reason === null) return;
+    setUndoingId(session.id); setUndoMessage(null);
+    try { setUndoMessage({ ok: true, text: await onUndoCount(session.id, reason.trim()) }); await loadRecent(); }
+    catch (err) { setUndoMessage({ ok: false, text: err instanceof Error ? err.message : 'Could not undo this count.' }); }
+    finally { setUndoingId(''); }
+  };
 
   const countRows: CountRow[] = useMemo(() => {
     if (!locationId) return [];
@@ -553,7 +574,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
       )}
 
       {tab === 'sheets' && step === 'setup' && onCreateSheets && onEnterSheet && (
-        <CountSheets items={items} stock={stock} locations={locations} onCreate={onCreateSheets} onEnter={onEnterSheet} openSheetId={openSheetId} onOpenedSheet={onOpenedSheet} />
+        <CountSheets items={items} stock={stock} locations={locations} onCreate={onCreateSheets} onEnter={onEnterSheet} onVoid={onVoidSheet} onUndo={onUndoCount} openSheetId={openSheetId} onOpenedSheet={onOpenedSheet} />
       )}
 
       {tab === 'history' && step === 'setup' && (
@@ -563,6 +584,7 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
               <ClockIcon className="w-5 h-5 text-neutral-500" />
               <h2 className="!mb-0 text-sm font-semibold text-em-ink">Recent counts</h2>
             </div>
+            {undoMessage && <p role={undoMessage.ok ? 'status' : 'alert'} className={`rounded-md border px-4 py-2.5 text-sm font-semibold ${undoMessage.ok ? 'border-green-200 bg-green-50 text-green-900' : 'border-red-200 bg-red-50 text-em-red-dark'}`}>{undoMessage.text}</p>}
             {recentError && (
               <p className="text-xs text-amber-700 font-medium">{recentError}</p>
             )}
@@ -580,11 +602,15 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
                         <div className="text-xs text-neutral-500 font-medium">{when} · {s.countedBy}</div>
                       </div>
                       <div className="text-right">
-                        <div className={`inline-block rounded-full px-3 py-1 text-sm font-semibold ${s.status === 'approved' ? 'bg-emerald-50 text-emerald-800' : s.status === 'rejected' ? 'bg-neutral-100 text-neutral-700' : 'bg-amber-50 text-amber-900'}`}>
-                          {s.status === 'approved' ? 'Approved — inventory updated' : s.status === 'rejected' ? 'Rejected — inventory unchanged' : 'Waiting for approval'}
+                        <div className={`inline-block rounded-full px-3 py-1 text-sm font-semibold ${s.status === 'approved' ? 'bg-emerald-50 text-emerald-800' : s.status === 'rejected' || s.status === 'reversed' ? 'bg-neutral-100 text-neutral-700' : 'bg-amber-50 text-amber-900'}`}>
+                          {s.status === 'approved' ? 'Approved — inventory updated' : s.status === 'rejected' ? 'Rejected — inventory unchanged' : s.status === 'reversed' ? 'Undone — inventory put back' : 'Waiting for approval'}
                         </div>
+                        {s.status === 'reversed' && <div className="mt-1 text-xs text-neutral-500">by {s.reversedBy || '—'}{s.reversedAt ? ` · ${new Date(s.reversedAt).toLocaleString()}` : ''}{s.reverseReason ? ` · ${s.reverseReason}` : ''}</div>}
                         <div className="mt-1 text-sm text-neutral-600">{varCount} difference{varCount === 1 ? '' : 's'}</div>
                         <div className="text-xs text-neutral-500">{(s.lines || []).length} lines</div>
+                        {s.status === 'approved' && onUndoCount && (
+                          <button type="button" disabled={undoingId === s.id} onClick={() => void undoCount(s)} className="mt-2 h-8 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold text-em-ink hover:bg-neutral-50 disabled:opacity-50">{undoingId === s.id ? 'Undoing…' : 'Undo count'}</button>
+                        )}
                       </div>
                     </li>
                   );

@@ -122,7 +122,13 @@ export interface CycleCountSession {
     note: string;
     lines: CycleCountLine[];
     posted: boolean;
-    status?: 'pending' | 'approved' | 'rejected';
+    status?: 'pending' | 'approved' | 'rejected' | 'reversed';
     reviewedBy?: string;
     reviewedAt?: string;
+    /** Each line's stock record just before approval (null: none), so the count can be undone. */
+    before?: (import('./utils/countUndo').StockBefore | null)[];
+    /** Set when an approved count was undone. */
+    reversedBy?: string;
+    reversedAt?: string;
+    reverseReason?: string;
 }

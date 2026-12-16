@@ -47,7 +47,7 @@ const RecentActivity: React.FC<RecentActivityProps> = ({ locations, itemId, max 
 /** One line of activity: icon, what happened, when and who. */
 export const ActivityRow: React.FC<{ event: ActivityEvent; showDate?: boolean; timeOnly?: boolean }> = ({ event, showDate = false, timeOnly = false }) => (
   <li className="flex items-start gap-3 px-5 py-3">
-    <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${event.kind === 'admin' ? 'bg-red-50 text-em-red' : event.kind === 'move' ? 'bg-neutral-100 text-em-ink' : event.status === 'pending' ? 'bg-amber-100 text-amber-900' : event.status === 'rejected' ? 'bg-red-50 text-em-red' : 'bg-green-50 text-green-800'}`}>
+    <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-md ${event.kind === 'admin' ? 'bg-red-50 text-em-red' : event.kind === 'move' ? 'bg-neutral-100 text-em-ink' : event.status === 'pending' ? 'bg-amber-100 text-amber-900' : event.status === 'rejected' || event.status === 'reversed' ? 'bg-red-50 text-em-red' : 'bg-green-50 text-green-800'}`}>
       {event.kind === 'admin' ? <PencilSquareIcon className="h-4 w-4" /> : event.kind === 'move' ? <ArrowRightLeftIcon className="h-4 w-4" /> : <CheckIcon className="h-4 w-4" />}
     </span>
     <div className="min-w-0 flex-1">

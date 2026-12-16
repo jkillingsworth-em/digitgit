@@ -15,12 +15,14 @@ import {
   arrayRemove,
   updateDoc,
   onSnapshot,
+  deleteField,
 } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import { InventoryItem, Location, PurchaseOrderRecord, Stock, ReportDataItem, PrintableLabel, CycleCountSession, SageImportSettings } from './types';
 import { DEFAULT_BIN, binLabel, locationCode, planNewParts, type SageImportPlan } from './utils/sageImport';
 import { findBin, knownBins } from './utils/binCodes';
 import { recordActivity } from './utils/recordActivity';
+import { planCountUndo, stockBefore } from './utils/countUndo';
 import { sheetCategoryLabel, sheetIdFor, sheetIdPrefix, type CountSheet } from './utils/countSheets';
 import { describeItemChanges, describeStockChanges, type AdminActivityLine } from './utils/adminLog';
 import type { LocationSwitchPlan } from './utils/locationSwitch';
@@ -1195,9 +1197,86 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
         });
       }
       tx.update(sessionRef, { status: approve ? 'approved' : 'rejected',
-        posted: approve, reviewedAt: now, reviewedBy: reviewer.email || reviewer.uid });
+        posted: approve, reviewedAt: now, reviewedBy: reviewer.email || reviewer.uid,
+        // What each part looked like before, so an approved count can be undone.
+        ...(approve ? { before: stockDocs.map(d => stockBefore(d.exists() ? d.data() as Stock : null)) } : {}) });
     });
     showToast(approve ? 'Cycle count approved and inventory updated.' : 'Cycle count rejected.', 'success');
+  }, [firestoreDb, showToast]);
+
+  /**
+   * Undoes an approved count (admins): every part goes back to what it was before approval. Refuses,
+   * changing nothing, if any part's quantity has changed since. A count sheet behind it goes back to
+   * "Sheets to enter" so it can be entered again.
+   */
+  const handleUndoCycleCount = useCallback(async (sessionId: string, reason: string): Promise<string> => {
+    const reviewer = auth.currentUser;
+    if (!reviewer || (await reviewer.getIdTokenResult(true)).claims.admin !== true) {
+      throw new Error('Only an administrator can undo a count.');
+    }
+    const sessionRef = doc(firestoreDb, 'cycleCounts', sessionId);
+    const existing = await getDoc(sessionRef);
+    if (existing.exists() && existing.data().status === 'pending') throw new Error('This count is still waiting for approval. Reject it under Awaiting approval instead; inventory has not been changed.');
+    if (!existing.exists() || existing.data().status !== 'approved') throw new Error('Only an approved count can be undone.');
+    const session = existing.data() as CycleCountSession;
+    const sourceEntries = await Promise.all(session.lines.map(line =>
+      getDocs(query(collection(firestoreDb, 'stock'), where('itemId', '==', line.itemId), where('locationId', '==', session.locationId)))));
+    if (sourceEntries.some(snapshot => snapshot.size > 1)) throw new Error('Duplicate stock records detected. Reconcile before undoing.');
+    const sheetSnap = await getDocs(query(collection(firestoreDb, 'countSheets'), where('sessionId', '==', sessionId)));
+    const now = new Date().toISOString();
+    await runTransaction(firestoreDb, async tx => {
+      const fresh = await tx.get(sessionRef);
+      if (!fresh.exists() || fresh.data().status !== 'approved') throw new Error('This count was already undone or changed. Refresh and try again.');
+      const stockRefs = session.lines.map((line, index) =>
+        sourceEntries[index].docs[0]?.ref || doc(firestoreDb, 'stock', `${line.itemId}_${session.locationId}`));
+      const stockDocs = await Promise.all(stockRefs.map(ref => tx.get(ref)));
+      const plan = planCountUndo(session.lines, stockDocs.map(d => (d.exists() ? d.data() as Stock : null)), session.before);
+      if (plan.changed.length) {
+        const list = plan.changed.slice(0, 8).map(c => `${c.itemId} (counted ${c.countedQty.toLocaleString()}, now ${c.nowQty.toLocaleString()})`).join(', ');
+        throw new Error(`Nothing was undone: ${plan.changed.length === 1 ? 'this part has' : `${plan.changed.length} parts have`} changed since the count was approved: ${list}${plan.changed.length > 8 ? ', …' : ''}. Fix ${plan.changed.length === 1 ? 'it' : 'them'} with a new count or in Inventory management instead.`);
+      }
+      plan.writes.forEach(write => {
+        const ref = stockRefs[write.index];
+        if (write.action === 'delete') tx.delete(ref);
+        if (write.action === 'set') {
+          tx.set(ref, sanitizeStockItem({ itemId: session.lines[write.index].itemId, locationId: session.locationId, ...write.data } as Stock));
+        }
+      });
+      tx.update(sessionRef, { status: 'reversed', posted: false, reversedAt: now, reversedBy: reviewer.email || reviewer.uid, reverseReason: reason });
+      sheetSnap.docs.forEach(sheet => tx.update(sheet.ref, {
+        status: 'printed', reopenedAt: now, reopenedBy: reviewer.email || reviewer.uid,
+        enteredAt: deleteField(), enteredBy: deleteField(), countedBy: deleteField(), sessionId: deleteField(),
+      }));
+    });
+    const locName = locations.find(l => l.id === session.locationId)?.name || session.locationId;
+    const sheetIds = sheetSnap.docs.map(d => d.id);
+    void recordActivity(firestoreDb, {
+      kind: 'tools',
+      title: `Undid a count of ${session.lines.length} ${session.lines.length === 1 ? 'part' : 'parts'} at ${locName}${sheetIds.length ? ` (sheet ${sheetIds.join(', ')})` : ''}`,
+      lines: [
+        ...(reason ? [{ text: `Reason: ${reason}` }] : []),
+        ...session.lines.map(line => ({ itemId: line.itemId, text: `${line.itemId}: ${line.countedQty.toLocaleString()} back to ${line.bookQty.toLocaleString()}` })),
+      ],
+    });
+    const message = `Count undone. ${session.lines.length} ${session.lines.length === 1 ? 'part is' : 'parts are'} back to what ${session.lines.length === 1 ? 'it was' : 'they were'} before.${sheetIds.length ? ` Sheet ${sheetIds.join(', ')} is back under Sheets to enter.` : ''}`;
+    showToast(message, 'success');
+    return message;
+  }, [firestoreDb, locations, showToast]);
+
+  /** Voids a printed count sheet that won't be counted (admins). Inventory is not touched. */
+  const handleVoidCountSheet = useCallback(async (sheet: CountSheet, reason: string) => {
+    const ref = doc(firestoreDb, 'countSheets', sheet.id);
+    await runTransaction(firestoreDb, async tx => {
+      const fresh = await tx.get(ref);
+      if (!fresh.exists() || fresh.data().status !== 'printed') throw new Error(`Sheet ${sheet.id} is no longer waiting to be entered.`);
+      tx.update(ref, { status: 'voided', voidedAt: new Date().toISOString(), voidedBy: auth.currentUser?.email || '', voidReason: reason });
+    });
+    void recordActivity(firestoreDb, {
+      kind: 'tools',
+      title: `Voided count sheet ${sheet.id}`,
+      lines: [{ text: `${sheet.id}: ${sheet.locationName}${sheetCategoryLabel(sheet) ? ` · ${sheetCategoryLabel(sheet)}` : ''}, ${sheet.lines.length} parts${reason ? ` · Reason: ${reason}` : ''}` }],
+    });
+    showToast(`Sheet ${sheet.id} voided.`, 'success');
   }, [firestoreDb, showToast]);
 
   /** Saves printed count sheets so entry later shows exactly what was on paper. */
@@ -2157,6 +2236,8 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
                     onReject={id => handleReviewCycleCount(id, false)}
                     onCreateSheets={isAdmin ? handleCreateCountSheets : undefined}
                     onEnterSheet={isAdmin ? handleEnterCountSheet : undefined}
+                    onVoidSheet={isAdmin ? handleVoidCountSheet : undefined}
+                    onUndoCount={isAdmin ? handleUndoCycleCount : undefined}
                     preset={countPreset}
                     onClearPreset={() => setCountPreset(undefined)}
                     openSheetId={scannedSheetId || undefined}

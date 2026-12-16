@@ -15,6 +15,10 @@ interface CountSheetsProps {
   /** Saves the sheets, giving each its numbered ID, and returns them as saved. */
   onCreate: (sheets: CountSheet[]) => Promise<CountSheet[]>;
   onEnter: (sheet: CountSheet, entries: { itemId: string; bin: string; countedQty: number }[], countedBy: string) => Promise<{ approved: boolean; message: string }>;
+  /** Voids a printed sheet that won't be counted. */
+  onVoid?: (sheet: CountSheet, reason: string) => Promise<void>;
+  /** Undoes the approved count behind an entered sheet; returns what happened. */
+  onUndo?: (sessionId: string, reason: string) => Promise<string>;
   /** Sheet number from a scanned QR code: open its Enter counts screen. */
   openSheetId?: string;
   onOpenedSheet?: () => void;
@@ -42,7 +46,7 @@ const printHtml = (html: string) => {
 };
 
 /** Paper count sheets for planned counts: print them, then enter and approve each one when it comes back. */
-const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCreate, onEnter, openSheetId, onOpenedSheet }) => {
+const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCreate, onEnter, onVoid, onUndo, openSheetId, onOpenedSheet }) => {
   const db = useDb();
   const [sheets, setSheets] = useState<CountSheet[]>([]);
   useEffect(() => onSnapshot(
@@ -53,6 +57,9 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
 
   const [entering, setEntering] = useState<CountSheet | null>(null);
   const [scanNotice, setScanNotice] = useState('');
+  const [busyId, setBusyId] = useState('');
+  const [listError, setListError] = useState('');
+  const [listNotice, setListNotice] = useState('');
   // A scanned sheet QR code: load that sheet (it may be older than the list above) and open it.
   useEffect(() => {
     if (!openSheetId) return;
@@ -61,6 +68,7 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
       if (!active) return;
       const sheet = snap.exists() ? (snap.data() as CountSheet) : null;
       if (!sheet) setScanNotice(`Sheet ${openSheetId} was not found.`);
+      else if (sheet.status === 'voided') setScanNotice(`Sheet ${openSheetId} was voided${sheet.voidedAt ? ` on ${new Date(sheet.voidedAt).toLocaleString()}` : ''}${sheet.voidedBy ? ` by ${sheet.voidedBy}` : ''}${sheet.voidReason ? ` (${sheet.voidReason})` : ''}. Its counts can't be entered.`);
       else if (sheet.status === 'entered') setScanNotice(`Sheet ${openSheetId} was already entered${sheet.enteredAt ? ` on ${new Date(sheet.enteredAt).toLocaleString()}` : ''}${sheet.enteredBy ? ` by ${sheet.enteredBy}` : ''}.`);
       else { setScanNotice(''); setEntering(sheet); }
     }).catch(err => {
@@ -77,9 +85,31 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
 
   const waiting = sheets.filter(s => s.status === 'printed');
   const entered = sheets.filter(s => s.status === 'entered').slice(0, 15);
+  const voided = sheets.filter(s => s.status === 'voided').slice(0, 10);
+
+  const voidSheet = async (sheet: CountSheet) => {
+    if (!onVoid) return;
+    const reason = window.prompt(`Void sheet ${sheet.id}?\n\nIt will be taken off "Sheets to enter" and its counts can no longer be entered. Inventory is not changed.\n\nReason (optional):`, '');
+    if (reason === null) return;
+    setBusyId(sheet.id); setListError(''); setListNotice('');
+    try { await onVoid(sheet, reason.trim()); setListNotice(`Sheet ${sheet.id} voided.`); }
+    catch (err) { setListError(err instanceof Error ? err.message : `Could not void ${sheet.id}.`); }
+    finally { setBusyId(''); }
+  };
+  const undoSheet = async (sheet: CountSheet) => {
+    if (!onUndo || !sheet.sessionId) return;
+    const reason = window.prompt(`Undo sheet ${sheet.id}?\n\nEvery part on it goes back to the quantity and bin it had before the sheet was approved, and the sheet goes back under "Sheets to enter" so it can be entered again. If any part has changed since, nothing is undone.\n\nReason (optional):`, '');
+    if (reason === null) return;
+    setBusyId(sheet.id); setListError(''); setListNotice('');
+    try { setListNotice(await onUndo(sheet.sessionId, reason.trim())); }
+    catch (err) { setListError(err instanceof Error ? err.message : `Could not undo ${sheet.id}.`); }
+    finally { setBusyId(''); }
+  };
   return (
     <div className="space-y-5">
       {scanNotice && <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900">{scanNotice}</p>}
+      {listError && <p role="alert" className="rounded-md border border-red-200 bg-red-50 px-4 py-2.5 text-sm font-semibold text-em-red-dark">{listError}</p>}
+      {listNotice && <p role="status" className="rounded-md border border-green-200 bg-green-50 px-4 py-2.5 text-sm font-semibold text-green-900">{listNotice}</p>}
       <PrintSheets items={items} stock={stock} locations={locations} onCreate={onCreate} />
 
       <section className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
@@ -95,8 +125,9 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
               <li key={sheet.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
                 <span className="font-mono text-sm font-semibold text-em-ink">{sheet.id}</span>
                 <span className="text-sm text-em-ink">{sheet.locationName}{sheetCategoryLabel(sheet) ? ` · ${sheetCategoryLabel(sheet)}` : ''}{sheet.bins.length ? ` · ${sheet.bins.length} bins` : ''}</span>
-                <span className="text-xs text-neutral-500">{sheet.lines.length} parts · printed {new Date(sheet.printedAt).toLocaleDateString()}</span>
+                <span className="text-xs text-neutral-500">{sheet.lines.length} parts · printed {new Date(sheet.printedAt).toLocaleDateString()}{sheet.reopenedAt ? ` · reopened ${new Date(sheet.reopenedAt).toLocaleDateString()} after its count was undone` : ''}</span>
                 <span className="ml-auto flex gap-2">
+                  {onVoid && <button type="button" disabled={busyId === sheet.id} onClick={() => void voidSheet(sheet)} className="h-9 rounded-md px-3 text-sm font-semibold text-neutral-600 hover:bg-neutral-100 hover:text-em-red disabled:opacity-50">Void</button>}
                   <button type="button" onClick={() => void printSheets([sheet])} className="h-9 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold text-em-ink hover:bg-neutral-50">Reprint</button>
                   <button type="button" onClick={() => setEntering(sheet)} className="h-9 rounded-md bg-em-red px-3 text-sm font-semibold text-white hover:bg-em-red-dark">Enter counts</button>
                 </span>
@@ -105,6 +136,21 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
           </ul>
         )}
       </section>
+
+      {voided.length > 0 && (
+        <section className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+          <div className="border-b border-neutral-200 px-5 py-3"><h2 className="!mb-0 text-base font-semibold text-em-ink">Voided sheets</h2></div>
+          <ul className="divide-y divide-neutral-200">
+            {voided.map(sheet => (
+              <li key={sheet.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5 text-sm">
+                <span className="font-mono font-semibold text-neutral-500 line-through">{sheet.id}</span>
+                <span className="text-neutral-600">{sheet.locationName}{sheetCategoryLabel(sheet) ? ` · ${sheetCategoryLabel(sheet)}` : ''}</span>
+                <span className="text-xs text-neutral-500">voided by {sheet.voidedBy || '—'} · {sheet.voidedAt ? new Date(sheet.voidedAt).toLocaleString() : ''}{sheet.voidReason ? ` · ${sheet.voidReason}` : ''}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
 
       {entered.length > 0 && (
         <section className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
@@ -115,6 +161,7 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
                 <span className="font-mono font-semibold text-em-ink">{sheet.id}</span>
                 <span>{sheet.locationName}{sheetCategoryLabel(sheet) ? ` · ${sheetCategoryLabel(sheet)}` : ''}</span>
                 <span className="text-xs text-neutral-500">counted by {sheet.countedBy || '—'} · entered {sheet.enteredAt ? new Date(sheet.enteredAt).toLocaleString() : ''}</span>
+                {onUndo && sheet.sessionId && <button type="button" disabled={busyId === sheet.id} onClick={() => void undoSheet(sheet)} className="ml-auto h-8 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold text-em-ink hover:bg-neutral-50 disabled:opacity-50">Undo</button>}
               </li>
             ))}
           </ul>
