@@ -164,6 +164,11 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ item, stock, locations, o
     
     const existingLocationIds = useMemo(() => new Set(localStock.map(s => s.locationId)), [localStock]);
     const availableLocations = useMemo(() => locations.filter(l => !existingLocationIds.has(l.id)), [locations, existingLocationIds]);
+    /** Choices for one row: every location not used by another row, so the row's own pick stays in its list (and shows). */
+    const locationChoicesFor = (uiKey: number) => {
+        const usedElsewhere = new Set(localStock.filter(s => s.uiKey !== uiKey).map(s => s.locationId));
+        return locations.filter(l => !usedElsewhere.has(l.id));
+    };
 
     const totalQuantity = useMemo(() => localStock.reduce((sum, s) => sum + s.quantity, 0), [localStock]);
 
@@ -501,7 +506,7 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ item, stock, locations, o
                                                             className="form-control text-sm py-1 mt-1"
                                                         >
                                                             <option value="" disabled>Select...</option>
-                                                            {availableLocations.map(loc => <option key={loc.id} value={loc.id}>{loc.name}</option>)}
+                                                            {locationChoicesFor(s.uiKey).map(loc => <option key={loc.id} value={loc.id}>{loc.name}</option>)}
                                                         </select>
                                                     ) : (
                                                         <div className="text-sm font-bold text-neutral-800 mt-1 ">{selectedLocation?.name || s.locationId}</div>
