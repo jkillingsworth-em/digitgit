@@ -18,10 +18,10 @@ import {
 } from 'firebase/firestore';
 import type { Firestore } from 'firebase/firestore';
 import { InventoryItem, Location, PurchaseOrderRecord, Stock, ReportDataItem, PrintableLabel, CycleCountSession, SageImportSettings } from './types';
-import { DEFAULT_BIN, binLabel, planNewParts, type SageImportPlan } from './utils/sageImport';
+import { DEFAULT_BIN, binLabel, locationCode, planNewParts, type SageImportPlan } from './utils/sageImport';
 import { findBin, knownBins } from './utils/binCodes';
 import { recordActivity } from './utils/recordActivity';
-import type { CountSheet } from './utils/countSheets';
+import { sheetCategoryLabel, sheetIdFor, sheetIdPrefix, type CountSheet } from './utils/countSheets';
 import { describeItemChanges, describeStockChanges, type AdminActivityLine } from './utils/adminLog';
 import type { LocationSwitchPlan } from './utils/locationSwitch';
 import { useInventoryData } from './hooks/useInventoryData';
@@ -1191,15 +1191,38 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
   }, [firestoreDb, showToast]);
 
   /** Saves printed count sheets so entry later shows exactly what was on paper. */
-  const handleCreateCountSheets = useCallback(async (sheets: CountSheet[]) => {
-    const batch = writeBatch(firestoreDb);
-    sheets.forEach(sheet => batch.set(doc(firestoreDb, 'countSheets', sheet.id), sheet));
-    await batch.commit();
+  /**
+   * Saves printed count sheets with numbered IDs: location code, MMDDYY, then that day's sheet number
+   * for the location (e.g. J-121426-01). A counter per prefix in `countSheetCounters` keeps the
+   * numbers unique even when two people print at once.
+   */
+  const handleCreateCountSheets = useCallback(async (sheets: CountSheet[]): Promise<CountSheet[]> => {
+    const saved = await runTransaction(firestoreDb, async transaction => {
+      const prefixes = Array.from(new Set(sheets.map(sheet => sheetIdPrefix(locationCode(sheet.locationName), new Date(sheet.printedAt)))));
+      const last = new Map<string, number>();
+      for (const prefix of prefixes) {
+        const counter = await transaction.get(doc(firestoreDb, 'countSheetCounters', prefix));
+        last.set(prefix, Number(counter.data()?.last) || 0);
+      }
+      const numbered = sheets.map(sheet => {
+        const prefix = sheetIdPrefix(locationCode(sheet.locationName), new Date(sheet.printedAt));
+        const next = (last.get(prefix) || 0) + 1;
+        last.set(prefix, next);
+        return { ...sheet, id: sheetIdFor(prefix, next) };
+      });
+      last.forEach((value, prefix) => transaction.set(doc(firestoreDb, 'countSheetCounters', prefix), { last: value }));
+      numbered.forEach(sheet => transaction.set(doc(firestoreDb, 'countSheets', sheet.id), sheet));
+      return numbered;
+    });
     void recordActivity(firestoreDb, {
       kind: 'tools',
-      title: `Printed ${sheets.length} count ${sheets.length === 1 ? 'sheet' : 'sheets'}`,
-      lines: sheets.map(sheet => ({ text: `${sheet.id}: ${sheet.locationName}${sheet.bins.length ? ` (${sheet.bins.length} bins)` : ''}, ${sheet.lines.length} parts` })),
+      title: `Printed ${saved.length} count ${saved.length === 1 ? 'sheet' : 'sheets'}`,
+      lines: saved.map(sheet => {
+        const categories = sheetCategoryLabel(sheet);
+        return { text: `${sheet.id}: ${sheet.locationName}${categories ? ` · ${categories}` : ''}${sheet.bins.length ? ` (${sheet.bins.length} bins)` : ''}, ${sheet.lines.length} parts` };
+      }),
     });
+    return saved;
   }, [firestoreDb]);
 
   /**

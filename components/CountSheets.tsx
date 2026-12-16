@@ -4,14 +4,15 @@ import type { InventoryItem, Location, Stock } from '../types';
 import { useDb } from '../context/DbContext';
 import { auth } from '../firebase';
 import { DEFAULT_BIN, binLabel, locationCode } from '../utils/sageImport';
-import { MAX_SHEET_LINES, buildSheetLines, renderSheetsHtml, sheetCategory, sheetId, type CountSheet } from '../utils/countSheets';
+import { MAX_SHEET_LINES, NOT_SET, buildSheetLines, categoryChoices, categoryPathLabel, matchesCategoryPath, renderSheetsHtml, sheetCategoryLabel, type CategoryChoice, type CountSheet } from '../utils/countSheets';
 import { PrinterIcon } from './icons/PrinterIcon';
 
 interface CountSheetsProps {
   items: InventoryItem[];
   stock: Stock[];
   locations: Location[];
-  onCreate: (sheets: CountSheet[]) => Promise<void>;
+  /** Saves the sheets, giving each its numbered ID, and returns them as saved. */
+  onCreate: (sheets: CountSheet[]) => Promise<CountSheet[]>;
   onEnter: (sheet: CountSheet, entries: { itemId: string; bin: string; countedQty: number }[], countedBy: string) => Promise<{ approved: boolean; message: string }>;
 }
 
@@ -57,7 +58,7 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
             {waiting.map(sheet => (
               <li key={sheet.id} className="flex flex-wrap items-center gap-3 px-5 py-3">
                 <span className="font-mono text-sm font-semibold text-em-ink">{sheet.id}</span>
-                <span className="text-sm text-em-ink">{sheet.locationName}{sheet.categories?.length ? ` · ${sheet.categories.join(', ')}` : ''}{sheet.bins.length ? ` · ${sheet.bins.length} bins` : ''}</span>
+                <span className="text-sm text-em-ink">{sheet.locationName}{sheetCategoryLabel(sheet) ? ` · ${sheetCategoryLabel(sheet)}` : ''}{sheet.bins.length ? ` · ${sheet.bins.length} bins` : ''}</span>
                 <span className="text-xs text-neutral-500">{sheet.lines.length} parts · printed {new Date(sheet.printedAt).toLocaleDateString()}</span>
                 <span className="ml-auto flex gap-2">
                   <button type="button" onClick={() => printHtml(renderSheetsHtml([sheet]))} className="h-9 rounded-md border border-neutral-300 bg-white px-3 text-sm font-semibold text-em-ink hover:bg-neutral-50">Reprint</button>
@@ -76,7 +77,7 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
             {entered.map(sheet => (
               <li key={sheet.id} className="flex flex-wrap items-center gap-3 px-5 py-2.5 text-sm">
                 <span className="font-mono font-semibold text-em-ink">{sheet.id}</span>
-                <span>{sheet.locationName}{sheet.categories?.length ? ` · ${sheet.categories.join(', ')}` : ''}</span>
+                <span>{sheet.locationName}{sheetCategoryLabel(sheet) ? ` · ${sheetCategoryLabel(sheet)}` : ''}</span>
                 <span className="text-xs text-neutral-500">counted by {sheet.countedBy || '—'} · entered {sheet.enteredAt ? new Date(sheet.enteredAt).toLocaleString() : ''}</span>
               </li>
             ))}
@@ -90,63 +91,69 @@ const CountSheets: React.FC<CountSheetsProps> = ({ items, stock, locations, onCr
 const PrintSheets: React.FC<{ items: InventoryItem[]; stock: Stock[]; locations: Location[]; onCreate: CountSheetsProps['onCreate'] }> = ({ items, stock, locations, onCreate }) => {
   const [picked, setPicked] = useState<Set<string>>(new Set());
   const [binsFor, setBinsFor] = useState<Set<string>>(new Set());
-  const [categoriesFor, setCategoriesFor] = useState<Set<string>>(new Set());
+  const [categoryPath, setCategoryPath] = useState<string[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
+  const itemById = useMemo(() => new Map(items.map(item => [item.id, item])), [items]);
   const counts = useMemo(() => new Map(locations.map(loc => [loc.id, buildSheetLines(loc.id, items, stock).length])), [locations, items, stock]);
   const single = picked.size === 1 ? locations.find(loc => picked.has(loc.id)) : undefined;
-  const pickedCategories = useMemo(() => Array.from(categoriesFor).sort(), [categoriesFor]);
-  // Main categories with stock in the picked locations, and how many parts each would put on the sheets.
-  const categoryOptions = useMemo(() => {
-    const itemById = new Map(items.map(item => [item.id, item]));
-    const tally = new Map<string, number>();
-    locations.filter(loc => picked.has(loc.id)).forEach(loc => {
-      buildSheetLines(loc.id, items, stock).forEach(line => {
-        const category = sheetCategory(itemById.get(line.itemId));
-        tally.set(category, (tally.get(category) || 0) + 1);
-      });
-    });
-    return Array.from(tally.entries()).sort((a, b) => a[0].localeCompare(b[0]));
-  }, [locations, picked, items, stock]);
+  // One entry per part-and-location on the sheets, so the category counts match the sheet lengths.
+  const partsOnSheets = useMemo(() => locations
+    .filter(loc => picked.has(loc.id))
+    .flatMap(loc => buildSheetLines(loc.id, items, stock).map(line => itemById.get(line.itemId)).filter((item): item is InventoryItem => Boolean(item))),
+  [locations, picked, items, stock, itemById]);
+  // One row of choices per level: the main categories, then what sits under each pick, down to the deepest level.
+  const levels = useMemo(() => {
+    const rows: { depth: number; choices: CategoryChoice[] }[] = [];
+    for (let depth = 0; depth <= Math.min(categoryPath.length, 3); depth += 1) {
+      const choices = categoryChoices(partsOnSheets, categoryPath.slice(0, depth));
+      if (choices.length === 0) break;
+      rows.push({ depth, choices });
+      if (categoryPath[depth] === undefined || categoryPath[depth] === NOT_SET) break;
+    }
+    return rows;
+  }, [partsOnSheets, categoryPath]);
+  const partsInPath = useMemo(() => partsOnSheets.filter(item => matchesCategoryPath(item, categoryPath)).length, [partsOnSheets, categoryPath]);
   const singleBins = useMemo(() => {
     if (!single) return [];
     const bins = new Map<string, number>();
-    buildSheetLines(single.id, items, stock, [], pickedCategories).forEach(line => bins.set(line.bin, (bins.get(line.bin) || 0) + 1));
-    return Array.from(bins.entries());
-  }, [single, items, stock, pickedCategories]);
+    buildSheetLines(single.id, items, stock, [], categoryPath).forEach(line => bins.set(line.bin, (bins.get(line.bin) || 0) + 1));
+    return Array.from(bins.entries()).sort((a, b) => a[0].localeCompare(b[0], undefined, { numeric: true }));
+  }, [single, items, stock, categoryPath]);
 
-  const toggle = (id: string) => { setPicked(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); setBinsFor(new Set()); setCategoriesFor(new Set()); };
-  const toggleCategory = (category: string) => { setCategoriesFor(prev => { const next = new Set(prev); if (next.has(category)) next.delete(category); else next.add(category); return next; }); setBinsFor(new Set()); };
+  const toggle = (id: string) => { setPicked(prev => { const next = new Set(prev); if (next.has(id)) next.delete(id); else next.add(id); return next; }); setBinsFor(new Set()); setCategoryPath([]); };
+  const pickCategory = (depth: number, value: string | null) => {
+    setCategoryPath(prev => (value === null ? prev.slice(0, depth) : [...prev.slice(0, depth), value]));
+    setBinsFor(new Set());
+  };
 
   const print = async () => {
     setError('');
     const now = new Date();
-    const sheets: CountSheet[] = locations.filter(loc => picked.has(loc.id)).map(loc => {
-      const bins = single && binsFor.size ? Array.from(binsFor) : [];
-      return {
-        id: sheetId(locationCode(loc.name), now),
-        locationId: loc.id,
-        locationName: loc.name,
-        bins,
-        ...(pickedCategories.length ? { categories: pickedCategories } : {}),
-        printedAt: now.toISOString(),
-        printedBy: auth.currentUser?.email || '',
-        status: 'printed' as const,
-        lines: buildSheetLines(loc.id, items, stock, bins, pickedCategories),
-      };
-    });
+    const bins = single && binsFor.size ? Array.from(binsFor) : [];
+    const sheets: CountSheet[] = locations.filter(loc => picked.has(loc.id)).map(loc => ({
+      id: '',
+      locationId: loc.id,
+      locationName: loc.name,
+      bins,
+      ...(categoryPath.length ? { categoryPath } : {}),
+      printedAt: now.toISOString(),
+      printedBy: auth.currentUser?.email || '',
+      status: 'printed' as const,
+      lines: buildSheetLines(loc.id, items, stock, bins, categoryPath),
+    }));
     const empty = sheets.filter(s => s.lines.length === 0);
     const tooBig = sheets.filter(s => s.lines.length > MAX_SHEET_LINES);
-    if (empty.length) { setError(`${empty.map(s => s.locationName).join(', ')} has no stock to count${pickedCategories.length ? ' in the picked categories' : ''}.`); return; }
-    if (tooBig.length) { setError(`${tooBig.map(s => `${s.locationName} has ${s.lines.length} parts`).join('; ')}. A sheet can hold ${MAX_SHEET_LINES}; print it in parts by choosing categories or bins.`); return; }
+    if (empty.length) { setError(`${empty.map(s => s.locationName).join(', ')} has no stock to count${categoryPath.length ? ` in ${categoryPathLabel(categoryPath)}` : ''}.`); return; }
+    if (tooBig.length) { setError(`${tooBig.map(s => `${s.locationName} has ${s.lines.length} parts`).join('; ')}. A sheet can hold ${MAX_SHEET_LINES}; print it in parts by choosing a category or bins.`); return; }
     setBusy(true);
     try {
-      await onCreate(sheets);
-      printHtml(renderSheetsHtml(sheets));
+      const saved = await onCreate(sheets);
+      printHtml(renderSheetsHtml(saved));
       setPicked(new Set());
       setBinsFor(new Set());
-      setCategoriesFor(new Set());
+      setCategoryPath([]);
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save the sheets.');
     } finally {
@@ -154,35 +161,56 @@ const PrintSheets: React.FC<{ items: InventoryItem[]; stock: Stock[]; locations:
     }
   };
 
+  const isPicked = (depth: number, value: string) => categoryPath[depth] !== undefined && categoryPath[depth].toUpperCase() === value.toUpperCase();
+  const chip = (active: boolean) => `rounded border px-2.5 py-1 text-xs font-semibold ${active ? 'border-em-red bg-red-50 text-em-red' : 'border-neutral-300 bg-white text-em-ink hover:bg-neutral-50'}`;
+
   return (
     <section className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
       <div className="border-b border-neutral-200 px-5 py-3">
         <h2 className="!mb-0 text-base font-semibold text-em-ink">Print count sheets</h2>
-        <p className="text-[13px] text-neutral-500">For a planned count when nothing is being moved. Sheets are blind (no app quantities) and list every part with stock, by bin. One sheet per location. Pick categories to count only those parts.</p>
+        <p className="text-[13px] text-neutral-500">For a planned count when nothing is being moved. Sheets are blind (no app quantities) and list every part with stock, sorted by item code. One sheet per location.</p>
       </div>
       <div className="space-y-4 px-5 py-4">
-        <div className="flex flex-wrap gap-2">
-          {locations.map(loc => (
-            <button key={loc.id} type="button" onClick={() => toggle(loc.id)} aria-pressed={picked.has(loc.id)} className={`h-9 rounded-full border px-3.5 text-sm font-semibold ${picked.has(loc.id) ? 'border-em-ink bg-em-ink text-white' : 'border-neutral-300 bg-white text-em-ink hover:bg-neutral-50'}`}>
-              {loc.name} <span className="opacity-70">{counts.get(loc.id) || 0}</span>
-            </button>
-          ))}
+        <div>
+          <div className="mb-2 text-sm font-semibold text-em-ink">1. Location</div>
+          <div className="flex flex-wrap gap-2">
+            {locations.map(loc => (
+              <button key={loc.id} type="button" onClick={() => toggle(loc.id)} aria-pressed={picked.has(loc.id)} className={`h-9 rounded-full border px-3.5 text-sm font-semibold ${picked.has(loc.id) ? 'border-em-ink bg-em-ink text-white' : 'border-neutral-300 bg-white text-em-ink hover:bg-neutral-50'}`}>
+                {loc.name} <span className="opacity-70">{counts.get(loc.id) || 0}</span>
+              </button>
+            ))}
+          </div>
         </div>
-        {categoryOptions.length > 1 && (
+        {picked.size > 0 && levels.length > 0 && (
           <div>
-            <div className="mb-2 text-sm text-neutral-600">Only count some categories? Pick them (none picked = every category).</div>
-            <div className="flex flex-wrap gap-1.5">
-              {categoryOptions.map(([category, n]) => (
-                <button key={category} type="button" onClick={() => toggleCategory(category)} aria-pressed={categoriesFor.has(category)} className={`rounded border px-2 py-1 text-xs font-semibold ${categoriesFor.has(category) ? 'border-em-red bg-red-50 text-em-red' : 'border-neutral-300 bg-white text-em-ink'}`}>
-                  {category} <span className="font-normal opacity-60">{n}</span>
-                </button>
-              ))}
+            <div className="mb-2 text-sm font-semibold text-em-ink">2. Category <span className="font-normal text-neutral-500">(optional: stop at any level)</span></div>
+            <div className="space-y-2 rounded-md border border-neutral-200 bg-em-page p-3">
+              {levels.map(({ depth, choices }) => {
+                const parent = categoryPath.slice(0, depth);
+                const parentCount = partsOnSheets.filter(item => matchesCategoryPath(item, parent)).length;
+                return (
+                  <div key={depth} className="flex flex-wrap items-center gap-1.5" role="group" aria-label={depth === 0 ? 'Main category' : `Under ${categoryPathLabel(parent)}`}>
+                    <span className="w-24 shrink-0 text-xs text-neutral-500">{depth === 0 ? 'Main' : `Level ${depth + 1}`}</span>
+                    <button type="button" onClick={() => pickCategory(depth, null)} aria-pressed={categoryPath[depth] === undefined} className={chip(categoryPath[depth] === undefined)}>
+                      {depth === 0 ? 'All categories' : `All ${categoryPathLabel(parent.slice(-1))}`} <span className="font-normal opacity-60">{parentCount}</span>
+                    </button>
+                    {choices.map(choice => (
+                      <button key={choice.value} type="button" onClick={() => pickCategory(depth, choice.value)} aria-pressed={isPicked(depth, choice.value)} className={`${chip(isPicked(depth, choice.value))} ${choice.value === NOT_SET ? 'italic' : ''}`}>
+                        {choice.label} <span className="font-normal not-italic opacity-60">{choice.count}</span>
+                      </button>
+                    ))}
+                  </div>
+                );
+              })}
+              <div className="border-t border-neutral-200 pt-2 text-sm text-em-ink" role="status">
+                Counting: <b className="font-semibold">{categoryPath.length ? categoryPathLabel(categoryPath) : 'every category'}</b> · {partsInPath} {partsInPath === 1 ? 'part' : 'parts'}
+              </div>
             </div>
           </div>
         )}
         {single && singleBins.length > 1 && (
           <div>
-            <div className="mb-2 text-sm text-neutral-600">Splitting {single.name} between people? Pick the bins for this sheet (none picked = whole location).</div>
+            <div className="mb-2 text-sm font-semibold text-em-ink">3. Bins <span className="font-normal text-neutral-500">(optional: to split {single.name} between people; none picked = all bins)</span></div>
             <div className="flex flex-wrap gap-1.5">
               {singleBins.map(([bin, n]) => (
                 <button key={bin} type="button" onClick={() => setBinsFor(prev => { const next = new Set(prev); if (next.has(bin)) next.delete(bin); else next.add(bin); return next; })} aria-pressed={binsFor.has(bin)} className={`rounded border px-2 py-1 font-mono text-xs ${binsFor.has(bin) ? 'border-em-red bg-red-50 text-em-red' : 'border-neutral-300 bg-white text-em-ink'}`}>
@@ -259,31 +287,30 @@ const SheetEntry: React.FC<{ sheet: CountSheet; items: InventoryItem[]; stock: S
   }
 
   return (
-    <section className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+    <section className="overflow-clip rounded-lg border border-neutral-200 bg-white">
       <div className="flex flex-col gap-3 border-b border-neutral-200 px-5 py-4 md:flex-row md:items-end md:justify-between">
         <div>
           <button type="button" onClick={onDone} className="text-[13px] text-neutral-500 hover:text-em-red">← Count sheets</button>
           <h2 className="!mb-0 text-lg font-bold text-em-ink">Enter sheet <span className="font-mono">{sheet.id}</span></h2>
-          <p className="text-sm text-neutral-600">{sheet.locationName}{sheet.categories?.length ? ` · ${sheet.categories.join(', ')}` : ''} · {sheet.lines.length} parts · printed {new Date(sheet.printedAt).toLocaleString()}</p>
+          <p className="text-sm text-neutral-600">{sheet.locationName}{sheetCategoryLabel(sheet) ? ` · ${sheetCategoryLabel(sheet)}` : ''} · {sheet.lines.length} parts · printed {new Date(sheet.printedAt).toLocaleString()}</p>
         </div>
         <label className="!mb-0 text-sm text-neutral-600">Counted by
           <input value={countedBy} onChange={e => setCountedBy(e.target.value)} placeholder="Name on the sheet" className="form-control mt-1 !w-64" />
         </label>
       </div>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto xl:overflow-clip">
         <table className="min-w-full text-sm">
-          <thead className="bg-em-page text-left text-xs font-semibold text-neutral-600">
-            <tr><th className="w-10 px-3 py-2 text-right">#</th><th className="px-3 py-2">Bin</th><th className="px-3 py-2">Item code</th><th className="px-3 py-2">Description</th><th className="w-32 px-3 py-2">Counted</th></tr>
+          <thead className="sticky-head bg-em-page text-left text-xs font-semibold text-neutral-600">
+            <tr><th className="px-3 py-2">Item code</th><th className="px-3 py-2">Description</th><th className="px-3 py-2">Bin</th><th className="w-32 px-3 py-2">Counted</th></tr>
           </thead>
           <tbody className="divide-y divide-neutral-100">
-            {sheet.lines.map((line, i) => (
+            {sheet.lines.map(line => (
               <tr key={line.itemId} className={(counted[line.itemId] || '').trim() !== '' && !valid(counted[line.itemId]) ? 'bg-red-50' : undefined}>
-                <td className="px-3 py-1.5 text-right text-xs text-neutral-500">{i + 1}</td>
+                <td className="px-3 py-1.5 text-sm font-bold text-em-ink">{line.itemId}</td>
+                <td className="max-w-[360px] truncate px-3 py-1.5 text-[13px] font-medium text-em-ink" title={line.description}>{line.description}</td>
                 <td className="px-3 py-1.5">
                   <input aria-label={`Bin for ${line.itemId}`} value={bins[line.itemId] ?? line.bin} onChange={e => setBins(prev => ({ ...prev, [line.itemId]: e.target.value }))} className="w-32 rounded border border-transparent px-1.5 py-1 font-mono text-xs text-neutral-700 hover:border-neutral-300 focus:border-neutral-400" title={binLabel(sheet.locationName, line.bin)} />
                 </td>
-                <td className="px-3 py-1.5 font-mono text-[13px] text-em-ink">{line.itemId}</td>
-                <td className="max-w-[360px] truncate px-3 py-1.5 text-em-ink" title={line.description}>{line.description}</td>
                 <td className="px-3 py-1.5">
                   <input aria-label={`Counted for ${line.itemId}`} inputMode="numeric" value={counted[line.itemId] || ''} onChange={e => setCounted(prev => ({ ...prev, [line.itemId]: e.target.value }))} className="w-24 rounded-md border border-neutral-300 px-2 py-1.5 text-right tabular-nums" />
                 </td>

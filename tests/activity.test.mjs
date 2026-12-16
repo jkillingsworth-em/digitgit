@@ -53,3 +53,18 @@ test('admin changes: one line in the feed, per-part lines in a part history', ()
   const part = buildActivity([], [], name, 'P1', admin);
   assert.deepEqual(part.map(e => [e.title, e.detail]), [['Quantity J - ROW-R 10 → 12', 'Updated 2 quantities']]);
 });
+
+test('activity search looks through titles, people and every part number in an admin change', async () => {
+  const { activityMatches, buildActivity, dayHeading, dayKey } = await import('../utils/activity.ts');
+  const events = buildActivity([], [], id => id, undefined, [
+    { id: 'a1', title: 'Edited 2 parts', lines: [{ itemId: '563-10-4005', text: 'Category set' }, { itemId: 'DIG-18', text: 'Renamed' }], by: 'pat@electro-mech.com', at: new Date(2026, 11, 15, 9) },
+  ]);
+  assert.equal(activityMatches(events[0], 'dig-18'), true);
+  assert.equal(activityMatches(events[0], 'pat edited'), true);
+  assert.equal(activityMatches(events[0], 'warehouse'), false);
+  const now = new Date(2026, 11, 15, 12);
+  assert.equal(dayKey(new Date(2026, 0, 5, 23, 59)), '2026-01-05');
+  assert.match(dayHeading(new Date(2026, 11, 15, 8), now), /^Today · /);
+  assert.match(dayHeading(new Date(2026, 11, 14, 8), now), /^Yesterday · /);
+  assert.match(dayHeading(new Date(2025, 5, 3), now), /2025/);
+});

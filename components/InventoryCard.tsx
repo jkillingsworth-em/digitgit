@@ -47,7 +47,7 @@ export const InventoryCard: React.FC<InventoryCardProps> = ({ item, isSelected, 
                     <h3 className="text-base font-semibold text-neutral-900 leading-snug line-clamp-2">
                         <button type="button" className="text-left" onClick={event => { event.stopPropagation(); onClick(); }}>{item.description}</button>
                     </h3>
-                    <span className="mt-1 inline-flex max-w-full rounded-md bg-red-100 px-2 py-0.5 text-xs font-bold text-em-red truncate">{item.id}</span>
+                    <span className="mt-1 inline-flex max-w-full rounded-md bg-red-100 px-2 py-0.5 text-sm font-bold text-em-red truncate">{item.id}</span>
                 </div>
 
                 <div className="text-right shrink-0">

@@ -21,9 +21,10 @@ const LEVELS = ['Main category', 'Sub 1', 'Sub 2', 'Sub 3'];
 const MAX_ROWS = 100;
 /** Whole numbers on overview pages (Sage has fractional quantities for things sold by length or weight). */
 const fmt = (n: number) => Math.round(n).toLocaleString();
-const title = (value: string) => (value === NO_CATEGORY ? value : value.charAt(0) + value.slice(1).toLowerCase());
+/** Category names show exactly as they are defined. */
+const title = (value: string) => value;
 
-/** Category browser: columns that drill down, and the parts in whatever is selected. Browse-only for everyone. */
+/** Category browser: a row of choices per level that drills down, and the parts in whatever is selected. Browse-only for everyone. */
 const CategoriesPage: React.FC<CategoriesPageProps> = ({ items, stock, locations, hierarchy, isAdmin, onOpenList, onOpenItem, onManage }) => {
   const [path, setPath] = useState<string[]>([]);
   const [find, setFind] = useState('');
@@ -92,7 +93,7 @@ const CategoriesPage: React.FC<CategoriesPageProps> = ({ items, stock, locations
         )}
       </div>
 
-      <section className="overflow-hidden rounded-lg border border-neutral-200 bg-white">
+      <section className="overflow-clip rounded-lg border border-neutral-200 bg-white">
         <div className="flex flex-col gap-3 border-b border-neutral-200 px-5 py-3 md:flex-row md:items-center md:justify-between">
           <nav aria-label="Category path" className="flex min-w-0 flex-wrap items-center gap-1 text-sm">
             <TagIcon className="h-4 w-4 text-neutral-500" />
@@ -123,29 +124,29 @@ const CategoriesPage: React.FC<CategoriesPageProps> = ({ items, stock, locations
           </div>
         </div>
 
-        {/* Columns that drill down; they scroll sideways on a phone */}
-        <div className="flex overflow-x-auto">
+        {/* One row of choices per level; picking one opens the level below. Tap a picked choice again to go back up. */}
+        <div className="space-y-3 px-5 py-4">
           {columns.map(col => (
-            <div key={col.level} className="min-w-[220px] flex-1 border-r border-neutral-200 last:border-r-0">
-              <div className="flex justify-between bg-em-page px-4 py-2 text-xs font-semibold text-neutral-600"><span>{LEVELS[col.level]}</span><span>{col.names.length}</span></div>
-              <ul className="max-h-[360px] overflow-y-auto p-1.5">
+            <div key={col.level} className="flex flex-col gap-2 sm:flex-row sm:items-start" role="group" aria-label={LEVELS[col.level]}>
+              <div className="w-32 shrink-0 pt-1.5 text-xs font-semibold text-neutral-500">{LEVELS[col.level]} <span className="font-normal">({col.names.length})</span></div>
+              <div className="flex flex-wrap gap-1.5">
                 {col.names.map(({ name, count }) => {
                   const active = path[col.level] === name;
                   const deepest = active && col.level === path.length - 1;
                   return (
-                    <li key={name}>
-                      <button
-                        type="button"
-                        onClick={() => setPath([...path.slice(0, col.level), name])}
-                        className={`flex w-full items-center justify-between gap-2 rounded-md px-3 py-2 text-left text-sm ${deepest ? 'bg-red-50 font-semibold text-em-red' : active ? 'bg-neutral-100 font-semibold text-em-ink' : 'text-em-ink hover:bg-neutral-50'}`}
-                      >
-                        <span className="truncate">{title(name)}</span>
-                        <span className={`shrink-0 text-xs tabular-nums ${deepest ? 'text-em-red' : 'text-neutral-500'}`}>{fmt(count)}</span>
-                      </button>
-                    </li>
+                    <button
+                      key={name}
+                      type="button"
+                      aria-pressed={active}
+                      onClick={() => setPath(active ? path.slice(0, col.level) : [...path.slice(0, col.level), name])}
+                      className={`inline-flex items-center gap-1.5 rounded-full border px-3 py-1.5 text-sm ${deepest ? 'border-em-red bg-red-50 font-semibold text-em-red' : active ? 'border-em-ink bg-em-ink font-semibold text-white' : count === 0 ? 'border-neutral-200 bg-white text-neutral-400 hover:bg-neutral-50' : 'border-neutral-300 bg-white text-em-ink hover:bg-neutral-50'}`}
+                    >
+                      <span>{title(name)}</span>
+                      <span className={`text-xs tabular-nums ${deepest ? 'text-em-red' : active ? 'text-white/80' : 'text-neutral-500'}`}>{fmt(count)}</span>
+                    </button>
                   );
                 })}
-              </ul>
+              </div>
             </div>
           ))}
         </div>
@@ -157,9 +158,9 @@ const CategoriesPage: React.FC<CategoriesPageProps> = ({ items, stock, locations
           </div>
           <button type="button" onClick={() => onOpenList(link)} className="text-sm font-semibold text-em-red hover:underline">Open in the parts list →</button>
         </div>
-        <div className="overflow-x-auto">
+        <div className="overflow-x-auto xl:overflow-clip">
           <table className="min-w-full text-sm">
-            <thead className="border-y border-neutral-200 bg-em-page text-left text-xs font-semibold text-neutral-600">
+            <thead className="sticky-head border-y border-neutral-200 bg-em-page text-left text-xs font-semibold text-neutral-600">
               <tr><th className="px-5 py-2.5">Item code</th><th className="px-5 py-2.5">Description</th><th className="px-5 py-2.5">Stock by location</th><th className="px-5 py-2.5">Status</th><th className="px-5 py-2.5 text-right">Total</th></tr>
             </thead>
             <tbody className="divide-y divide-neutral-200">
@@ -169,7 +170,7 @@ const CategoriesPage: React.FC<CategoriesPageProps> = ({ items, stock, locations
                 const low = Boolean(item.lowAlertQuantity) && total <= (item.lowAlertQuantity || 0);
                 return (
                   <tr key={item.id} onClick={() => onOpenItem(item.id)} className="cursor-pointer hover:bg-neutral-50">
-                    <td className="whitespace-nowrap px-5 py-3 font-mono text-[13px] text-em-ink">{item.id}</td>
+                    <td className="whitespace-nowrap px-5 py-3 text-sm font-bold text-neutral-900">{item.id}</td>
                     <td className="px-5 py-3 font-semibold text-em-ink">{item.description}</td>
                     <td className="px-5 py-3">
                       <div className="flex flex-wrap gap-1">

@@ -1,60 +1,83 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { buildSheetLines, renderSheetsHtml, sheetId } from '../utils/countSheets.ts';
+import { NOT_SET, buildSheetLines, categoryChoices, categoryPathLabel, renderSheetsHtml, sheetIdFor, sheetIdPrefix } from '../utils/countSheets.ts';
 
 const items = [{ id: 'P2', description: 'Second' }, { id: 'P1', description: 'First <b>' }, { id: 'P3', description: 'Third' }];
 const stock = [
   { itemId: 'P2', locationId: 'wh-j', quantity: 5, source: 'OH', subLocationDetail: 'ROW-R' },
-  { itemId: 'P1', locationId: 'wh-j', quantity: 3, source: 'OH', subLocationDetail: '' },
+  { itemId: 'P1', locationId: 'wh-j', quantity: 3, source: 'OH', subLocationDetail: 'ROW-S' },
   { itemId: 'P3', locationId: 'wh-j', quantity: 0, source: 'OH', subLocationDetail: 'ROW-A' },
   { itemId: 'P3', locationId: 'wh-j', quantity: 9, source: 'PO' },
   { itemId: 'P1', locationId: 'prod', quantity: 7, source: 'OH', subLocationDetail: 'DEFAULT' },
 ];
 
-test('a sheet lists on-hand parts at the location, DEFAULT bin first, with the book quantity kept (not printed)', () => {
-  const lines = buildSheetLines('wh-j', items, stock);
-  assert.deepEqual(lines, [
-    { itemId: 'P1', description: 'First <b>', bin: 'DEFAULT', bookQty: 3 },
+test('a sheet lists on-hand parts at the location by item code, with the book quantity kept (not printed)', () => {
+  assert.deepEqual(buildSheetLines('wh-j', items, stock), [
+    { itemId: 'P1', description: 'First <b>', bin: 'ROW-S', bookQty: 3 },
     { itemId: 'P2', description: 'Second', bin: 'ROW-R', bookQty: 5 },
   ]);
   assert.deepEqual(buildSheetLines('wh-j', items, stock, ['row-r']).map(l => l.itemId), ['P2']);
 });
 
-test('sheet IDs are short and readable', () => {
-  assert.equal(sheetId('J', new Date(2026, 11, 4), () => 0), 'J-1204-AAA');
-  assert.match(sheetId('Test Shelf A', new Date(2026, 0, 9)), /^TESTSH-0109-[A-Z2-9]{3}$/);
+test('lines sort by item code (numbers in order), then description, then bin', () => {
+  const parts = [{ id: 'A10', description: 'b' }, { id: 'A9', description: 'z' }, { id: 'A2', description: 'a' }];
+  const rows = [
+    { itemId: 'A10', locationId: 'x', quantity: 1, subLocationDetail: 'ROW-A' },
+    { itemId: 'A9', locationId: 'x', quantity: 1, subLocationDetail: 'DEFAULT' },
+    { itemId: 'A2', locationId: 'x', quantity: 1, subLocationDetail: 'ROW-Z' },
+  ];
+  assert.deepEqual(buildSheetLines('x', parts, rows).map(l => l.itemId), ['A2', 'A9', 'A10']);
 });
 
-test('printed sheet is blind, escaped, and has blank rows for found parts', () => {
-  const sheet = { id: 'J-1204-AAA', locationId: 'wh-j', locationName: 'WAREHOUSE J', bins: [], printedAt: '2026-12-04T15:00:00Z', printedBy: 'a', status: 'printed', lines: buildSheetLines('wh-j', items, stock) };
+test('sheet IDs are location, MMDDYY and the day\'s sheet number', () => {
+  assert.equal(sheetIdPrefix('J', new Date(2026, 11, 14)), 'J-121426');
+  assert.equal(sheetIdFor('J-121426', 1), 'J-121426-01');
+  assert.equal(sheetIdFor(sheetIdPrefix('Test Shelf A', new Date(2027, 0, 9)), 12), 'TESTSH-010927-12');
+});
+
+test('printed sheet is blind, escaped, in the new column order, with an Unlisted Parts section', () => {
+  const sheet = { id: 'J-121426-01', locationId: 'wh-j', locationName: 'WAREHOUSE J', bins: [], printedAt: '2026-12-14T15:00:00Z', printedBy: 'a', status: 'printed', lines: buildSheetLines('wh-j', items, stock) };
   const html = renderSheetsHtml([sheet], 3);
-  assert.ok(html.includes('J-1204-AAA'));
-  assert.ok(html.includes('J - DEFAULT') && html.includes('J - ROW-R'));
+  assert.ok(html.includes('J-121426-01'));
+  assert.ok(html.includes('J - ROW-S') && html.includes('J - ROW-R'));
   assert.ok(html.includes('First &lt;b&gt;'));
-  assert.ok(!/>3<|>5</.test(html.replace(/<td class="n">\d+<\/td>/g, '')), 'book quantities are not printed');
+  assert.ok(!/>3<|>5</.test(html), 'book quantities are not printed');
+  assert.match(html, /<th class="code">Item code<\/th><th class="desc">Description<\/th><th class="bin">Bin<\/th><th class="box">Counted<\/th><th class="notes">Notes<\/th>/);
+  assert.ok(!html.includes('>#<'), 'no row-number column');
+  assert.ok(html.includes('Unlisted Parts'));
+  assert.ok(!html.includes('Write 0 if none'));
   assert.equal((html.match(/class="blank"/g) || []).length, 3);
 });
 
-test('count sheets can be limited to main categories', () => {
-  const items = [
-    { id: 'D1', description: 'Amber digit', category: 'Digits' },
-    { id: 'D2', description: 'Red digit', category: 'DIGITS' },
-    { id: 'L1', description: 'LED module', category: 'LED MODULES' },
-    { id: 'X1', description: 'Loose part' },
-  ];
-  const stock = [
-    { itemId: 'D1', locationId: 'wh-j', quantity: 4, subLocationDetail: 'ROW-R' },
-    { itemId: 'D2', locationId: 'wh-j', quantity: 2 },
-    { itemId: 'L1', locationId: 'wh-j', quantity: 9 },
-    { itemId: 'X1', locationId: 'wh-j', quantity: 1 },
-    { itemId: 'D1', locationId: 'b', quantity: 3 },
-  ];
-  assert.deepEqual(buildSheetLines('wh-j', items, stock, [], ['DIGITS']).map(l => l.itemId), ['D2', 'D1']);
-  assert.deepEqual(buildSheetLines('wh-j', items, stock, ['ROW-R'], ['digits']).map(l => l.itemId), ['D1']);
-  assert.deepEqual(buildSheetLines('wh-j', items, stock, [], ['NO CATEGORY']).map(l => l.itemId), ['X1']);
-  const sheet = { id: 'J-1214-AAA', locationId: 'wh-j', locationName: 'WAREHOUSE J', bins: [], categories: ['DIGITS'], printedAt: '2026-12-14T15:00:00Z', printedBy: 'a', status: 'printed', lines: buildSheetLines('wh-j', items, stock, [], ['DIGITS']) };
+const catItems = [
+  { id: 'D1', description: 'Outdoor amber digit', category: 'DIGITS', subCategory1: ['OUTDOOR'], subCategory2: ['AMBER'] },
+  { id: 'D2', description: 'Outdoor red digit', category: 'DIGITS', subCategory1: ['OUTDOOR'], subCategory2: ['RED'] },
+  { id: 'D3', description: 'Outdoor digit, colour missing', category: 'DIGITS', subCategory1: ['OUTDOOR'], subCategory2: [] },
+  { id: 'D4', description: 'Indoor amber digit', category: 'Digits', subCategory1: ['INDOOR'], subCategory2: ['AMBER'] },
+  { id: 'L1', description: 'LED module', category: 'LED MODULES' },
+  { id: 'X1', description: 'Loose part' },
+];
+const catStock = catItems.map((item, i) => ({ itemId: item.id, locationId: 'wh-k', quantity: i + 1 }));
+
+test('count sheets drill down category levels and can stop at any level', () => {
+  const ids = path => buildSheetLines('wh-k', catItems, catStock, [], path).map(l => l.itemId);
+  assert.deepEqual(ids(['DIGITS']), ['D1', 'D2', 'D3', 'D4']);
+  // Stopping at OUTDOOR includes the digit whose colour was never filled in.
+  assert.deepEqual(ids(['DIGITS', 'OUTDOOR']), ['D1', 'D2', 'D3']);
+  assert.deepEqual(ids(['DIGITS', 'OUTDOOR', 'AMBER']), ['D1']);
+  assert.deepEqual(ids(['DIGITS', 'OUTDOOR', NOT_SET]), ['D3']);
+  assert.deepEqual(ids([NOT_SET]), ['X1']);
+});
+
+test('category choices show each level with counts and a Not set choice', () => {
+  const label = choices => choices.map(c => `${c.label} ${c.count}`);
+  assert.deepEqual(label(categoryChoices(catItems, [])), ['DIGITS 4', 'LED MODULES 1', 'No category 1']);
+  assert.deepEqual(label(categoryChoices(catItems, ['DIGITS'])), ['INDOOR 1', 'OUTDOOR 3']);
+  assert.deepEqual(label(categoryChoices(catItems, ['DIGITS', 'OUTDOOR'])), ['AMBER 1', 'RED 1', 'Not set 1']);
+  assert.deepEqual(categoryChoices(catItems, ['LED MODULES']), []);
+  assert.equal(categoryPathLabel(['DIGITS', 'OUTDOOR', NOT_SET]), 'DIGITS → OUTDOOR → Not set');
+  const sheet = { id: 'K-121526-01', locationId: 'wh-k', locationName: 'WAREHOUSE K', bins: [], categoryPath: ['DIGITS', 'OUTDOOR'], printedAt: '2026-12-15T15:00:00Z', printedBy: 'a', status: 'printed', lines: buildSheetLines('wh-k', catItems, catStock, [], ['DIGITS', 'OUTDOOR']) };
   const html = renderSheetsHtml([sheet]);
-  assert.match(html, /Physical count · WAREHOUSE J · DIGITS/);
-  assert.match(html, /Categories: DIGITS · All bins/);
-  assert.doesNotMatch(html, /LED module/);
+  assert.match(html, /Physical count · WAREHOUSE K · DIGITS → OUTDOOR/);
+  assert.doesNotMatch(html, /Indoor amber digit/);
 });

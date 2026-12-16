@@ -40,6 +40,8 @@ export interface ActivityEvent {
   title: string;
   detail: string;
   status?: 'pending' | 'approved' | 'rejected';
+  /** Everything a search should look through (all lines of an admin change, part numbers…). */
+  searchText?: string;
 }
 
 const toDate = (value: TransferRecord['createdAt'] | string | undefined): Date | null => {
@@ -74,6 +76,7 @@ export function buildActivity(
     const total = r.lineCount ?? lines.length;
     events.push({
       id: `admin:${r.id}`, at, kind: 'admin', who: personName(r.by), title: r.title,
+      searchText: [r.title, ...lines.map(line => `${line.itemId || ''} ${line.text}`)].join(' '),
       detail: total === 0 ? '' : total === 1 ? (lines[0]?.text === r.title ? '' : lines[0]?.text || '') : `${lines[0]?.text || ''}${total > 1 ? ` · and ${total - 1} more` : ''}`,
     });
   });
@@ -87,6 +90,7 @@ export function buildActivity(
       kind: 'move',
       who: personName(t.createdBy),
       title: forItemId ? `Moved ${t.quantity.toLocaleString()}` : `Moved ${t.quantity.toLocaleString()} × ${t.itemId}`,
+      searchText: t.itemId,
       detail: `${locationName(t.fromLocationId)} → ${locationName(t.toLocationId)}`,
     });
   });
@@ -109,6 +113,7 @@ export function buildActivity(
     events.push({
       id: `count:${c.id}`, at, kind: 'count', who: personName(c.countedBy), status,
       title: `Counted ${n} ${n === 1 ? 'part' : 'parts'} at ${locationName(c.locationId)}`,
+      searchText: (c.lines || []).map(l => l.itemId).join(' '),
       detail: outcome,
     });
   });
@@ -124,4 +129,26 @@ export function timeAgo(at: Date, now = new Date()): string {
   if (hours < 24) return `${hours} h ago`;
   if (hours < 48) return 'yesterday';
   return at.toLocaleDateString(undefined, { month: 'short', day: 'numeric', ...(at.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+}
+
+/** Does an event match a search (title, detail, who, part numbers)? Case-insensitive; every word must match. */
+export function activityMatches(event: ActivityEvent, search: string): boolean {
+  const words = search.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return true;
+  const haystack = `${event.title} ${event.detail} ${event.who} ${event.searchText || ''}`.toLowerCase();
+  return words.every(word => haystack.includes(word));
+}
+
+/** Local calendar-day key, e.g. "2026-12-15", for grouping activity by day. */
+export const dayKey = (at: Date) => `${at.getFullYear()}-${String(at.getMonth() + 1).padStart(2, '0')}-${String(at.getDate()).padStart(2, '0')}`;
+
+/** Heading for a day of activity: "Today", "Yesterday", or "Mon, Dec 8" (with the year when it isn't this year). */
+export function dayHeading(at: Date, now = new Date()): string {
+  const today = dayKey(now);
+  const yesterday = dayKey(new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1));
+  const key = dayKey(at);
+  const full = at.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric', ...(at.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}) });
+  if (key === today) return `Today · ${full}`;
+  if (key === yesterday) return `Yesterday · ${full}`;
+  return full;
 }

@@ -462,9 +462,9 @@ const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin,
           {last ? 'Everything matches the last Sage file.' : 'Nothing to check yet. Upload a Sage export to compare.'}
         </div>
       ) : (
-        <div className="overflow-x-auto rounded-lg border border-neutral-200 bg-white">
+        <div className="overflow-x-auto xl:overflow-clip rounded-lg border border-neutral-200 bg-white">
           <table className="min-w-full text-sm">
-            <thead className="bg-em-page text-left text-xs font-semibold text-neutral-600">
+            <thead className="sticky-head bg-em-page text-left text-xs font-semibold text-neutral-600">
               <tr>
                 {onCountParts && <th className="w-10 py-3 pl-4"><span className="sr-only">Pick to count</span></th>}
                 <th className="px-4 py-3">Item code</th>
