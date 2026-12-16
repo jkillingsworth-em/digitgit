@@ -57,11 +57,8 @@ interface NavigationViewProps {
     onOpenImportExport?: () => void;
 }
 
-/** "LED MODULES" -> "Led modules" for display; data keeps its original casing. */
-const toTitle = (value: string) => {
-    const lower = value.toLowerCase();
-    return lower.charAt(0).toUpperCase() + lower.slice(1);
-};
+/** Category names show exactly as they are defined (no change of case). */
+const toTitle = (value: string) => value;
 
 const SideGroup: React.FC<{ label: string }> = ({ label }) => (
     <div className="px-2.5 pb-1.5 pt-5 text-xs font-semibold text-neutral-400">{label}</div>

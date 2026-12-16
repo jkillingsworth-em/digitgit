@@ -93,6 +93,17 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
 }) => {
     const searchInput = useRef<HTMLInputElement>(null);
     useEffect(() => { if (searchFocusRequest > 0) searchInput.current?.focus(); }, [searchFocusRequest]);
+    // The column headings stick just under the toolbar (which also sticks), so track the toolbar's height.
+    const toolbarRef = useRef<HTMLDivElement>(null);
+    const [toolbarHeight, setToolbarHeight] = useState(0);
+    useEffect(() => {
+        const el = toolbarRef.current;
+        if (!el || typeof ResizeObserver === 'undefined') return;
+        const observer = new ResizeObserver(() => setToolbarHeight(el.offsetHeight));
+        observer.observe(el);
+        setToolbarHeight(el.offsetHeight);
+        return () => observer.disconnect();
+    }, []);
     const [itemToView, setItemToView] = useState<InventoryItemUI | null>(null);
     const [activeActionItem, setActiveActionItem] = useState<InventoryItem | null>(null);
     const actionDialog = useDialogFocus(Boolean(activeActionItem), () => setActiveActionItem(null));
@@ -882,7 +893,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
         const bins = item.locationsWithStock
             .filter(s => s.source !== 'PO' && s.quantity !== 0)
             .sort((a, b) => b.quantity - a.quantity);
-        if (bins.length === 0) return <span className="text-xs text-neutral-400">No stock</span>;
+        if (bins.length === 0) return <span className="text-xs text-neutral-500">Unassigned</span>;
         const all = bins.map(s => `${binLabel(s.locationName, s.subLocationDetail)}: ${s.quantity.toLocaleString()}`).join('\n');
         return (
             <div className="flex min-w-0 items-center gap-1.5 overflow-hidden whitespace-nowrap" title={all}>
@@ -925,11 +936,11 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                         onChange={() => {}}
                     />
                 </td>
-                <td className="hidden xl:table-cell px-3 py-3 align-middle font-mono text-[13px] text-neutral-800 truncate" onClick={(e) => handleRowClick(item, e)} title={item.id}>{item.id}</td>
+                <td className="hidden xl:table-cell px-3 py-3 align-middle text-sm font-bold text-neutral-900 truncate cursor-pointer" onClick={(e) => handleRowClick(item, e)} title={item.id}>{item.id}</td>
                 <td className="px-3 py-3 align-middle min-w-0" onClick={(e) => handleRowClick(item, e)}>
                     <div className="truncate text-[15px] font-semibold leading-snug text-em-ink cursor-pointer hover:text-em-red" title={item.description}>{item.description}</div>
                     <div className="mt-0.5 flex min-w-0 gap-2 text-xs text-neutral-600 min-[1700px]:hidden">
-                        <span className="font-mono xl:hidden">{item.id}</span>
+                        <span className="text-sm font-bold text-neutral-900 xl:hidden">{item.id}</span>
                         <span className="truncate">{categoryTrail(item)}</span>
                     </div>
                 </td>
@@ -1051,7 +1062,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                 </div>
             )}
 
-              <div className="hidden md:flex sticky top-0 z-30 bg-white/95 backdrop-blur-sm p-4 mb-4 rounded-lg border border-neutral-200 items-center justify-between gap-4">
+              <div ref={toolbarRef} className="hidden md:flex sticky top-0 z-30 bg-white/95 backdrop-blur-sm p-4 mb-4 rounded-lg border border-neutral-200 items-center justify-between gap-4">
                  <div className="flex-1 min-w-0">
                      {showDesktopTitle ? (
                          <div>
@@ -1121,9 +1132,9 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
                 )}
             </div>
 
-            <div className="hidden md:block inventory-table-container overflow-x-auto rounded-lg shadow-sm border border-neutral-300">
+            <div className="hidden md:block inventory-table-container rounded-lg shadow-sm border border-neutral-300">
                 <table className="w-full table-fixed divide-y divide-neutral-200">
-                    <thead className="bg-em-page border-b border-neutral-200">
+                    <thead className="sticky-head bg-em-page border-b border-neutral-200" style={{ '--sticky-top': `${toolbarHeight}px` } as React.CSSProperties}>
                         <tr>
                             <th scope="col" className="pl-3 lg:pl-5 py-3 text-left w-10 lg:w-12"><input type="checkbox" aria-label="Select all" className="w-4 h-4 rounded border-neutral-300 cursor-pointer text-red-700 focus:ring-red-700" checked={allVisibleSelected} onChange={() => onSelectAll(visibleItemIds, !allVisibleSelected)} /></th>
                             <SortableHeader sortValue="id" title="Item code" className="hidden xl:table-cell text-left w-[140px]">Item code</SortableHeader>

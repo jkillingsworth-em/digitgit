@@ -39,7 +39,7 @@ interface CycleCountViewProps {
   preset?: { itemIds: string[]; locationId?: string };
   onClearPreset?: () => void;
   /** Admins: paper count sheets (print, then enter and approve). */
-  onCreateSheets?: (sheets: CountSheet[]) => Promise<void>;
+  onCreateSheets?: (sheets: CountSheet[]) => Promise<CountSheet[]>;
   onEnterSheet?: (sheet: CountSheet, entries: { itemId: string; bin: string; countedQty: number }[], countedBy: string) => Promise<{ approved: boolean; message: string }>;
 }
 
@@ -696,9 +696,9 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
               No counts entered yet.
             </div>
           ) : (
-            <div className="overflow-x-auto rounded-2xl border border-neutral-200 bg-white shadow-sm">
+            <div className="overflow-x-auto xl:overflow-clip rounded-2xl border border-neutral-200 bg-white shadow-sm">
               <table className="min-w-full text-sm">
-                <thead className="bg-neutral-50 text-xs font-bold text-neutral-500">
+                <thead className="sticky-head bg-neutral-50 text-xs font-bold text-neutral-500">
                   <tr>
                     <th className="px-4 py-3 text-left">Item</th>
                     <th className="px-4 py-3 text-right">Book</th>

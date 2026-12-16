@@ -2360,9 +2360,10 @@ const InventoryManagementModal: React.FC<InventoryManagementModalProps> = ({
     const renderTable = () => (
         <>
         {mode === 'EDIT' && renderEditMobileCards()}
-        <div className={`${mode === 'EDIT' ? 'hidden md:block' : ''} flex-1 overflow-auto bg-neutral-50 p-2 md:p-4`}>
-            <table className="w-full min-w-[940px] table-fixed text-xs text-left bg-white rounded-lg shadow-sm overflow-hidden">
-                <thead className="bg-neutral-100 font-bold text-neutral-500 sticky top-0 z-10">
+        {/* On the page, the list scrolls inside its own box so the headings (and select-all box) stay in view. */}
+        <div className={`${mode === 'EDIT' ? 'hidden md:block' : ''} flex-1 overflow-auto bg-neutral-50 px-2 pb-2 md:px-4 md:pb-4 ${embedded ? 'max-h-[calc(100vh-7rem)]' : ''}`}>
+            <table className="w-full min-w-[940px] table-fixed text-xs text-left bg-white rounded-lg shadow-sm">
+                <thead className="bg-neutral-100 font-bold text-neutral-500 sticky top-0 z-20 shadow-[inset_0_-1px_0_#e5e5e5]">
                     <tr>
                         <th className="px-2 py-2.5 w-8 text-center">
                             <input type="checkbox" onChange={e => handleSelectAll(e.target.checked)} checked={sortedFilteredItems.length > 0 && selectedItemIds.size === sortedFilteredItems.length} />
