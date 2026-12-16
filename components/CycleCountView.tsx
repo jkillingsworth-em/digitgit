@@ -41,6 +41,9 @@ interface CycleCountViewProps {
   /** Admins: paper count sheets (print, then enter and approve). */
   onCreateSheets?: (sheets: CountSheet[]) => Promise<CountSheet[]>;
   onEnterSheet?: (sheet: CountSheet, entries: { itemId: string; bin: string; countedQty: number }[], countedBy: string) => Promise<{ approved: boolean; message: string }>;
+  /** Sheet number from a scanned QR code: opens on Count sheets with that sheet ready to enter. */
+  openSheetId?: string;
+  onOpenedSheet?: () => void;
 }
 
 interface CountRow {
@@ -78,12 +81,16 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
   onApprove,
   onReject,
   preset,
+  openSheetId,
+  onOpenedSheet,
   onClearPreset,
   onCreateSheets,
   onEnterSheet,
 }) => {
   const [step, setStep] = useState<Step>('setup');
-  const [tab, setTab] = useState<'count' | 'approval' | 'history' | 'sheets'>('count');
+  const [tab, setTab] = useState<'count' | 'approval' | 'history' | 'sheets'>(openSheetId ? 'sheets' : 'count');
+  // A sheet QR code scanned while this screen is already open.
+  useEffect(() => { if (openSheetId) setTab('sheets'); }, [openSheetId]);
   const [locationId, setLocationId] = useState(preset?.locationId || '');
   const [categoryFilter, setCategoryFilter] = useState('');
   const [setupSearch, setSetupSearch] = useState('');
@@ -541,8 +548,12 @@ const CycleCountView: React.FC<CycleCountViewProps> = ({
         </div>
       )}
 
+      {tab === 'sheets' && step === 'setup' && openSheetId && !onEnterSheet && (
+        <p role="status" className="rounded-md border border-amber-300 bg-amber-50 px-4 py-2.5 text-sm font-semibold text-amber-900">Sheet {openSheetId} can only be entered by an administrator.</p>
+      )}
+
       {tab === 'sheets' && step === 'setup' && onCreateSheets && onEnterSheet && (
-        <CountSheets items={items} stock={stock} locations={locations} onCreate={onCreateSheets} onEnter={onEnterSheet} />
+        <CountSheets items={items} stock={stock} locations={locations} onCreate={onCreateSheets} onEnter={onEnterSheet} openSheetId={openSheetId} onOpenedSheet={onOpenedSheet} />
       )}
 
       {tab === 'history' && step === 'setup' && (

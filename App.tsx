@@ -235,6 +235,16 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
 
   const [currentView, setCurrentView] = useState<ViewType>('dashboard');
+  // A count sheet's QR code links to "/?sheet=<id>": open Cycle count on that sheet's Enter counts screen.
+  const [scannedSheetId, setScannedSheetId] = useState(() => new URLSearchParams(window.location.search).get('sheet')?.trim() || '');
+  useEffect(() => {
+    if (!scannedSheetId) return;
+    const url = new URL(window.location.href);
+    url.searchParams.delete('sheet');
+    window.history.replaceState(window.history.state, '', url.pathname + url.search + url.hash);
+    setCurrentView('cycle-count');
+  }, [scannedSheetId]);
+  const clearScannedSheet = useCallback(() => setScannedSheetId(''), []);
 
   const [itemToEdit, setItemToEdit] = useState<InventoryItem | null>(null);
   const [itemToMove, setItemToMove] = useState<InventoryItem | null>(null);
@@ -2149,6 +2159,8 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
                     onEnterSheet={isAdmin ? handleEnterCountSheet : undefined}
                     preset={countPreset}
                     onClearPreset={() => setCountPreset(undefined)}
+                    openSheetId={scannedSheetId || undefined}
+                    onOpenedSheet={clearScannedSheet}
                     key={countPreset ? countPreset.itemIds.join(',') : 'normal'}
                   />
                 </Suspense>
