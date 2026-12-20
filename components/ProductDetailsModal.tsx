@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import RecentActivity from './RecentActivity';
 import type { Location } from '../types';
 import { binLabel } from '../utils/sageImport';
@@ -21,6 +22,7 @@ interface ProductDetailsModalProps {
 }
 
 const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ item, onClose, onPrintSpecificLabel, onSetFilterCategory, onEdit, onMove, locations = [] }) => {
+    const dialogRef = useDialogFocus(true, onClose);
     
     const usageList = item.priorUsage?.map(u => ({ year: u.year, value: u.usage })) || [];
     const primarySubCategory = item.subCategory3 || item.subCategory;
@@ -31,7 +33,7 @@ const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ item, onClose
     const showMetrics = hasHistory || hasETR;
 
     return (
-        <div className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-50 p-0 md:p-4 animate-fade-in-down" onClick={onClose}>
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label={item.description || item.id} className="fixed inset-0 bg-black bg-opacity-70 flex items-center justify-center z-[65] p-0 md:p-4 animate-fade-in-down" onClick={onClose}>
             <div 
                 className="bg-neutral-50 w-full h-full md:h-auto md:max-h-[90vh] md:rounded-2xl shadow-2xl md:max-w-6xl overflow-hidden flex flex-col"
                 onClick={(e) => e.stopPropagation()}
@@ -42,15 +44,15 @@ const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ item, onClose
                         <span className="truncate">{item.description}</span>
                     </div>
                     <div className="flex gap-2 shrink-0">
-                        {onEdit && <button onClick={onEdit} className="flex items-center gap-1.5 h-9 px-3 text-sm font-semibold text-em-ink bg-white hover:bg-neutral-50 rounded-md border border-neutral-300">
+                        {onEdit && <button onClick={onEdit} aria-label="Edit" className="flex items-center gap-1.5 h-9 px-3 text-sm font-semibold text-em-ink bg-white hover:bg-neutral-50 rounded-md border border-neutral-300">
                              <PencilSquareIcon className="w-4 h-4" />
                              <span className="hidden sm:inline">Edit</span>
                         </button>}
-                        {onMove && <button onClick={onMove} className="flex items-center gap-1.5 h-9 px-3 text-sm font-semibold text-white bg-em-red hover:bg-em-red-dark rounded-md">
+                        {onMove && <button onClick={onMove} aria-label="Move" className="flex items-center gap-1.5 h-9 px-3 text-sm font-semibold text-white bg-em-red hover:bg-em-red-dark rounded-md">
                              <ArrowRightLeftIcon className="w-4 h-4" />
                              <span className="hidden sm:inline">Move</span>
                         </button>}
-                         <button onClick={onClose} className="flex items-center gap-1.5 h-9 px-3 text-sm font-semibold text-em-ink bg-white hover:bg-neutral-50 rounded-md border border-neutral-300">
+                         <button onClick={onClose} aria-label="Close" className="flex items-center gap-1.5 h-9 px-3 text-sm font-semibold text-em-ink bg-white hover:bg-neutral-50 rounded-md border border-neutral-300">
                             <XMarkIcon className="w-4 h-4" />
                             <span className="hidden sm:inline">Close</span>
                         </button>

@@ -1,5 +1,6 @@
 
 import React, { useState, useMemo } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { XMarkIcon } from './icons/XMarkIcon';
 import { InventoryItem, Stock, Location, PrintableLabel } from '../types';
 
@@ -37,15 +38,16 @@ const SelectPrintLocationModal: React.FC<SelectPrintLocationModalProps> = ({ isO
         }
     };
 
+    const dialogRef = useDialogFocus(isOpen, onClose);
     if (!isOpen) return null;
 
     return (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Choose label location" className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[65] p-4">
             <div className="modal-container max-w-md">
                 <form onSubmit={(e) => { e.preventDefault(); handleGenerate(); }}>
                     <div className="modal-header">
                         <h2>Select Location to Print</h2>
-                        <button type="button" onClick={onClose} className="bg-em-red text-white p-1 rounded-md hover:bg-red-700 transition-colors shadow-sm">
+                        <button type="button" onClick={onClose} aria-label="Close" className="bg-em-red text-white p-1 rounded-md hover:bg-red-700 transition-colors shadow-sm">
                             <XMarkIcon className="w-6 h-6" />
                         </button>
                     </div>

@@ -69,6 +69,24 @@ export interface LocationSummary {
   lastCounted?: Date;
 }
 
+/** On-order (PO) stock records are not on the shelf, so on-hand totals leave them out. */
+export const isOnHand = (entry: { source?: string }) => entry.source !== 'PO';
+
+/** Units on hand across all locations. */
+export function totalOnHand(stock: StockLike[]): number {
+  return stock.reduce((sum, entry) => (isOnHand(entry) ? sum + entry.quantity : sum), 0);
+}
+
+/** Units on hand at one location, and how many different parts have a non-zero quantity there.
+ *  Home and the Locations page both use this, so their numbers agree. */
+export function locationOnHand(locationId: string, stock: StockLike[]): { units: number; parts: number } {
+  const here = stock.filter(entry => entry.locationId === locationId && isOnHand(entry));
+  return {
+    units: here.reduce((sum, entry) => sum + entry.quantity, 0),
+    parts: new Set(here.filter(entry => entry.quantity !== 0).map(entry => entry.itemId)).size,
+  };
+}
+
 /** Per location: on-hand units, parts, parts that are low overall, bins (with their main category) and last approved count. */
 export function summarizeLocations(locations: LocationLike[], items: ItemLike[], stock: StockLike[], counts: CountLike[] = []): LocationSummary[] {
   const itemById = new Map(items.map(item => [item.id, item]));
@@ -107,8 +125,7 @@ export function summarizeLocations(locations: LocationLike[], items: ItemLike[],
     return {
       id: loc.id,
       name: loc.name,
-      units: here.reduce((sum, s) => sum + s.quantity, 0),
-      parts: partIds.size,
+      ...locationOnHand(loc.id, stock),
       lowStock: Array.from(partIds).filter(isLow).length,
       bins,
       lastCounted: approved[0],

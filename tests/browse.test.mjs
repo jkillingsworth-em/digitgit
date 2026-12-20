@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { NO_CATEGORY, childrenOf, itemsInPath, summarizeLocations } from '../utils/browse.ts';
+import { NO_CATEGORY, childrenOf, itemsInPath, summarizeLocations, locationOnHand, totalOnHand } from '../utils/browse.ts';
 
 const hierarchy = { 'LED MODULES': { OUTDOOR: { '10 MM PITCH': ['RED', 'AMBER'] }, INDOOR: {} }, POWER: {} };
 const items = [
@@ -45,4 +45,18 @@ test('location summary: units, parts, low stock, bins with their main category, 
     { bin: 'ROW-R', parts: 2, units: 24, topCategory: 'LED MODULES' },
   ]);
   assert.equal(j.lastCounted.toISOString(), '2026-11-28T10:00:00.000Z');
+});
+
+test('Home and Locations count the same parts: zero quantities and on-order stock are left out', () => {
+  const stock = [
+    { itemId: 'A', locationId: 'e', quantity: 4, source: 'OH' },
+    { itemId: 'B', locationId: 'e', quantity: 0, source: 'OH' },
+    { itemId: 'C', locationId: 'e', quantity: 50, source: 'PO' },
+    { itemId: 'D', locationId: 'x', quantity: 2, source: 'OH' },
+  ];
+  assert.deepEqual(locationOnHand('e', stock), { units: 4, parts: 1 });
+  assert.equal(totalOnHand(stock), 6);
+  const [e] = summarizeLocations([{ id: 'e', name: 'Edit B' }], items, stock);
+  assert.equal(e.units, 4);
+  assert.equal(e.parts, 1);
 });

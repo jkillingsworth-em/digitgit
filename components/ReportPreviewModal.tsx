@@ -1,5 +1,6 @@
 
 import React from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { ReportDataItem, PrintableLabel } from '../types';
 import { XMarkIcon } from './icons/XMarkIcon';
 import { ArrowDownTrayIcon } from './icons/ArrowDownTrayIcon';
@@ -14,6 +15,7 @@ interface ReportPreviewModalProps {
 }
 
 const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({ reportData, onClose, onPrintSpecificLabel }) => {
+    const dialogRef = useDialogFocus(true, onClose);
 
     const handleExportCSV = () => {
         const headers = ['ID', 'Description', 'Category', 'Sub-Category', 'Location', 'Sub-Location', 'Quantity', 'Source', 'PO Number', 'Date Received'];
@@ -46,11 +48,11 @@ const ReportPreviewModal: React.FC<ReportPreviewModalProps> = ({ reportData, onC
     const handleExportPDF = () => createInventoryReportPdf(reportData).save('inventory_report.pdf');
 
     return (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Report preview" className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[65] p-4">
             <div className="modal-container max-w-4xl flex flex-col">
                 <div className="modal-header border-b">
                     <h2>Report Preview</h2>
-                    <button type="button" onClick={onClose} className="bg-em-red text-white p-1 rounded-md hover:bg-red-700 transition-colors shadow-sm">
+                    <button type="button" onClick={onClose} aria-label="Close" className="bg-em-red text-white p-1 rounded-md hover:bg-red-700 transition-colors shadow-sm">
                         <XMarkIcon className="w-6 h-6" />
                     </button>
                 </div>

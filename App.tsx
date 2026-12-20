@@ -1762,9 +1762,39 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
   );
 
   const handlePurgeDatabase = useCallback(async () => {
-    if (!window.confirm('CRITICAL WARNING: PURGE ALL DATA?')) return;
-    if (!window.confirm('Final Warning: Undone.')) return;
+    if (!isAdmin) return;
+    const phrase = 'DELETE ALL INVENTORY';
+    const typed = window.prompt(
+      `This permanently deletes all ${items.length.toLocaleString()} parts and ${stock.length.toLocaleString()} stock records. It cannot be undone.\n\n` +
+      `A backup file of everything being deleted will download first.\n\nTo continue, type ${phrase}`,
+    );
+    if (typed === null) return;
+    if (typed.trim() !== phrase) {
+      showToast('Nothing was deleted: the words did not match.', 'error');
+      return;
+    }
     try {
+      // Read everything first and download a full backup, so nothing is deleted without a copy.
+      const [sSnap, iSnap] = await Promise.all([
+        getDocs(collection(firestoreDb, 'stock')),
+        getDocs(collection(firestoreDb, 'inventory')),
+      ]);
+      const backup = new Blob([JSON.stringify({
+        exportedAt: new Date().toISOString(),
+        inventory: iSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+        stock: sSnap.docs.map(d => ({ id: d.id, ...d.data() })),
+      }, null, 2)], { type: 'application/json' });
+      const backupUrl = URL.createObjectURL(backup);
+      const backupLink = document.createElement('a');
+      backupLink.href = backupUrl;
+      const backupName = `inventory-backup-${new Date().toISOString().slice(0, 10)}.json`;
+      backupLink.download = backupName;
+      backupLink.click();
+      setTimeout(() => URL.revokeObjectURL(backupUrl), 60000);
+      if (!window.confirm(`Backup downloaded (${backupName}). Check it saved, then press OK to delete ${iSnap.size.toLocaleString()} parts and ${sSnap.size.toLocaleString()} stock records.`)) {
+        showToast('Nothing was deleted.', 'success');
+        return;
+      }
       const batchLimit = 400;
       let batch = writeBatch(firestoreDb);
       let count = 0;
@@ -1775,26 +1805,19 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
           count = 0;
         }
       };
-      const sSnap = await getDocs(collection(firestoreDb, 'stock'));
-      for (const d of sSnap.docs) {
-        batch.delete(d.ref);
-        count++;
-        if (count >= batchLimit) await commit();
-      }
-      const iSnap = await getDocs(collection(firestoreDb, 'inventory'));
-      for (const d of iSnap.docs) {
+      for (const d of [...sSnap.docs, ...iSnap.docs]) {
         batch.delete(d.ref);
         count++;
         if (count >= batchLimit) await commit();
       }
       await commit();
-      void recordActivity(firestoreDb, { kind: 'tools', title: 'Wiped all inventory and stock (Database tools)', lines: [] });
-      showToast('Database wiped.', 'success');
+      void recordActivity(firestoreDb, { kind: 'tools', title: `Wiped all inventory and stock (${iSnap.size} parts, ${sSnap.size} stock records; backup downloaded first)`, lines: [] });
+      showToast('Database wiped. Keep the backup file in a safe place.', 'success');
     } catch (e) {
       console.error(e);
-      showToast('Purge failed.', 'error');
+      showToast('Purge failed or stopped partway. Use the backup file to restore anything missing.', 'error');
     }
-  }, [showToast, firestoreDb]);
+  }, [showToast, firestoreDb, isAdmin, items.length, stock.length]);
 
   const handlePurgeLegacyCategoryColors = useCallback(async () => {
     if (!window.confirm('Delete all legacy categoryColors documents?')) return;

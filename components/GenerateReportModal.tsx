@@ -1,5 +1,6 @@
 
 import React, { useState, useMemo } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { InventoryItem } from '../types';
 import { XMarkIcon } from './icons/XMarkIcon';
 
@@ -12,6 +13,7 @@ interface GenerateReportModalProps {
 }
 
 const GenerateReportModal: React.FC<GenerateReportModalProps> = ({ onClose, onGenerate, items, selectedItemCount, lowAlertItemCount }) => {
+    const dialogRef = useDialogFocus(true, onClose);
     const [reportType, setReportType] = useState<'all' | 'category' | 'selected' | 'low-alert'>('all');
     const [selectedCategory, setSelectedCategory] = useState('');
 
@@ -30,12 +32,12 @@ const GenerateReportModal: React.FC<GenerateReportModalProps> = ({ onClose, onGe
     };
 
     return (
-        <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-50 p-4">
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Generate report" className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[65] p-4">
             <div className="modal-container max-w-lg">
                 <form onSubmit={handleSubmit}>
                     <div className="modal-header">
                         <h2>Generate Report</h2>
-                        <button type="button" onClick={onClose} className="bg-em-red text-white p-1 rounded-md hover:bg-red-700 transition-colors shadow-sm">
+                        <button type="button" onClick={onClose} aria-label="Close" className="bg-em-red text-white p-1 rounded-md hover:bg-red-700 transition-colors shadow-sm">
                             <XMarkIcon className="w-6 h-6" />
                         </button>
                     </div>

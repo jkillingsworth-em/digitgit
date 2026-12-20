@@ -1,4 +1,5 @@
 import React, { useEffect, useState } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { XMarkIcon } from './icons/XMarkIcon';
 import { Location } from '../types';
 import { CheckIcon } from './icons/CheckIcon';
@@ -52,6 +53,8 @@ const LegacyFilterModal: React.FC<LegacyFilterModalProps> = ({
             setAnimate(false);
         }
     }, [isOpen, currentCategories, currentLocations]);
+
+    const dialogRef = useDialogFocus(isOpen, onClose);
 
     if (!isOpen) return null;
 
@@ -219,7 +222,7 @@ const LegacyFilterModal: React.FC<LegacyFilterModalProps> = ({
     );
 
     return (
-        <div className="fixed inset-0 z-50 overflow-hidden" role="dialog" aria-modal="true">
+        <div ref={dialogRef} className="fixed inset-0 z-[65] overflow-hidden" role="dialog" aria-modal="true" aria-label="Filter inventory">
             <div className={`absolute inset-0 bg-neutral-900 bg-opacity-50 transition-opacity duration-300 ease-in-out backdrop-blur-sm ${animate ? 'opacity-100' : 'opacity-0'}`} onClick={onClose}></div>
             <div className={`pointer-events-none fixed inset-y-0 right-0 flex max-w-full pl-0 md:pl-10 ${animate ? 'translate-x-0' : 'translate-x-full'} transition-transform duration-300 ease-in-out`}>
                 <div className="pointer-events-auto w-screen max-w-md">
@@ -229,7 +232,7 @@ const LegacyFilterModal: React.FC<LegacyFilterModalProps> = ({
                                 <h2 className="text-xl font-bold text-neutral-900 tracking-tight">Filter Inventory</h2>
                                 <p className="text-xs font-medium text-neutral-500 mt-1">{selectionMode === 'single' ? 'Select one category and/or one location' : 'Select multiple items below'}</p>
                             </div>
-                            <button type="button" className="rounded-md bg-white text-neutral-400 hover:text-neutral-500 focus:outline-none" onClick={onClose}>
+                            <button type="button" aria-label="Close filters" className="rounded-md bg-white text-neutral-400 hover:text-neutral-500 focus:outline-none" onClick={onClose}>
                                 <div className="p-2 hover:bg-neutral-100 rounded-full transition-colors">
                                     <XMarkIcon className="h-6 w-6" />
                                 </div>
