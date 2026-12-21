@@ -49,7 +49,7 @@ const CategoriesPage: React.FC<CategoriesPageProps> = ({ items, stock, locations
     const map = new Map<string, { total: number; where: { code: string; qty: number }[] }>();
     const names = new Map(locations.map(loc => [loc.id, loc.name]));
     stock.forEach(s => {
-      if (s.source === 'PO' || s.quantity === 0) return;
+      if (s.quantity === 0) return;
       const entry = map.get(s.itemId) || { total: 0, where: [] };
       entry.total += s.quantity;
       const code = locationCode(names.get(s.locationId) || s.locationId);

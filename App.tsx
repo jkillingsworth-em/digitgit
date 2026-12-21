@@ -22,6 +22,7 @@ import { InventoryItem, Location, PurchaseOrderRecord, Stock, ReportDataItem, Pr
 import { DEFAULT_BIN, binLabel, locationCode, planNewParts, type SageImportPlan } from './utils/sageImport';
 import { findBin, knownBins } from './utils/binCodes';
 import { recordActivity } from './utils/recordActivity';
+import { mergeReceipt } from './utils/receiving';
 import { planCountUndo, stockBefore } from './utils/countUndo';
 import { sheetCategoryLabel, sheetIdFor, sheetIdPrefix, type CountSheet } from './utils/countSheets';
 import { describeItemChanges, describeStockChanges, type AdminActivityLine } from './utils/adminLog';
@@ -744,15 +745,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
                 }
                 // Keep existing barcode, source, and receipt history unless
                 // the receipt explicitly supplies replacement metadata.
-                const record = sanitizeStockItem({
-                  itemId: row.itemId, locationId: row.locationId,
-                  quantity: previous + row.quantity,
-                  source: row.source || existing?.source || 'OH',
-                  subLocationDetail: row.subLocationDetail || existing?.subLocationDetail || DEFAULT_BIN,
-                  locationBarcode: existing?.locationBarcode || '',
-                  poNumber: row.source === 'PO' ? row.poNumber : existing?.poNumber || '',
-                  dateReceived: effectiveDate || existing?.dateReceived || '',
-                } as Stock);
+                const record = sanitizeStockItem(mergeReceipt(existing, row, effectiveDate, DEFAULT_BIN) as Stock);
                 tx.set(current.ref, record);
               });
             });
@@ -999,7 +992,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
             });
           });
           const qtyLines: AdminActivityLine[] = adjustments.map(entry => {
-            const before = stock.find(s => s.itemId === entry.itemId && s.locationId === entry.locationId && s.source !== 'PO');
+            const before = stock.find(s => s.itemId === entry.itemId && s.locationId === entry.locationId);
             const bin = entry.subLocationDetail ?? before?.subLocationDetail;
             const qtyText = `${binTextOf(entry.locationId, bin)} ${Number(before?.quantity || 0).toLocaleString()} → ${entry.quantity.toLocaleString()}`;
             const binText = before && entry.subLocationDetail !== undefined && (before.subLocationDetail || '').toUpperCase() !== (entry.subLocationDetail || '').toUpperCase()
@@ -1328,7 +1321,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
     const lines = entries.map(entry => {
       const printed = onSheet.get(entry.itemId);
       const bookQty = printed ? printed.bookQty
-        : Number(stock.find(s => s.itemId === entry.itemId && s.locationId === sheet.locationId && s.source !== 'PO')?.quantity || 0);
+        : Number(stock.find(s => s.itemId === entry.itemId && s.locationId === sheet.locationId)?.quantity || 0);
       return { itemId: entry.itemId, countedQty: entry.countedQty, bookQty, variance: entry.countedQty - bookQty, subLocationDetail: entry.bin || DEFAULT_BIN };
     });
     const { sessionId } = await handleCycleCountPost({
@@ -1761,64 +1754,6 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
     [firestoreDb, showToast, binTextOf],
   );
 
-  const handlePurgeDatabase = useCallback(async () => {
-    if (!isAdmin) return;
-    const phrase = 'DELETE ALL INVENTORY';
-    const typed = window.prompt(
-      `This permanently deletes all ${items.length.toLocaleString()} parts and ${stock.length.toLocaleString()} stock records. It cannot be undone.\n\n` +
-      `A backup file of everything being deleted will download first.\n\nTo continue, type ${phrase}`,
-    );
-    if (typed === null) return;
-    if (typed.trim() !== phrase) {
-      showToast('Nothing was deleted: the words did not match.', 'error');
-      return;
-    }
-    try {
-      // Read everything first and download a full backup, so nothing is deleted without a copy.
-      const [sSnap, iSnap] = await Promise.all([
-        getDocs(collection(firestoreDb, 'stock')),
-        getDocs(collection(firestoreDb, 'inventory')),
-      ]);
-      const backup = new Blob([JSON.stringify({
-        exportedAt: new Date().toISOString(),
-        inventory: iSnap.docs.map(d => ({ id: d.id, ...d.data() })),
-        stock: sSnap.docs.map(d => ({ id: d.id, ...d.data() })),
-      }, null, 2)], { type: 'application/json' });
-      const backupUrl = URL.createObjectURL(backup);
-      const backupLink = document.createElement('a');
-      backupLink.href = backupUrl;
-      const backupName = `inventory-backup-${new Date().toISOString().slice(0, 10)}.json`;
-      backupLink.download = backupName;
-      backupLink.click();
-      setTimeout(() => URL.revokeObjectURL(backupUrl), 60000);
-      if (!window.confirm(`Backup downloaded (${backupName}). Check it saved, then press OK to delete ${iSnap.size.toLocaleString()} parts and ${sSnap.size.toLocaleString()} stock records.`)) {
-        showToast('Nothing was deleted.', 'success');
-        return;
-      }
-      const batchLimit = 400;
-      let batch = writeBatch(firestoreDb);
-      let count = 0;
-      const commit = async () => {
-        if (count > 0) {
-          await batch.commit();
-          batch = writeBatch(firestoreDb);
-          count = 0;
-        }
-      };
-      for (const d of [...sSnap.docs, ...iSnap.docs]) {
-        batch.delete(d.ref);
-        count++;
-        if (count >= batchLimit) await commit();
-      }
-      await commit();
-      void recordActivity(firestoreDb, { kind: 'tools', title: `Wiped all inventory and stock (${iSnap.size} parts, ${sSnap.size} stock records; backup downloaded first)`, lines: [] });
-      showToast('Database wiped. Keep the backup file in a safe place.', 'success');
-    } catch (e) {
-      console.error(e);
-      showToast('Purge failed or stopped partway. Use the backup file to restore anything missing.', 'error');
-    }
-  }, [showToast, firestoreDb, isAdmin, items.length, stock.length]);
-
   const handlePurgeLegacyCategoryColors = useCallback(async () => {
     if (!window.confirm('Delete all legacy categoryColors documents?')) return;
     try {
@@ -2220,7 +2155,6 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
                     onFixItem={handleFixInvalidItem}
                     onDeleteStock={handleDeleteStockEntry}
                     onBack={() => setCurrentView('dashboard')}
-                    onTriggerPurge={handlePurgeDatabase}
                     onPurgeLegacyCategoryColors={handlePurgeLegacyCategoryColors}
                   />
                 </Suspense>

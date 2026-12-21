@@ -174,7 +174,7 @@ const ProductDetailsModal: React.FC<ProductDetailsModalProps> = ({ item, onClose
                                             
                                             <div className="pt-3 border-t border-neutral-50 flex justify-between items-end mt-2">
                                                 <div className="text-sm font-bold text-black ">
-                                                    {locStock.source === 'PO' ? 'On order' : 'On hand'}
+                                                    {locStock.source === 'PO' ? `Received${locStock.poNumber ? ` · PO ${locStock.poNumber}` : ' on PO'}` : 'On hand'}
                                                 </div>
                                                 <button 
                                                     onClick={() => onPrintSpecificLabel({ 

@@ -22,7 +22,7 @@ export function knownBins(locations: LocationLike[], stock: StockLike[]): KnownB
   const out = new Map<string, KnownBin>();
   locations.forEach(loc => {
     const bins = new Set<string>([DEFAULT_BIN, ...(loc.subLocations || [])]);
-    stock.forEach(s => { if (s.locationId === loc.id && s.source !== 'PO' && s.subLocationDetail?.trim()) bins.add(s.subLocationDetail); });
+    stock.forEach(s => { if (s.locationId === loc.id && s.subLocationDetail?.trim()) bins.add(s.subLocationDetail); });
     bins.forEach(raw => {
       const bin = raw.trim().toUpperCase();
       if (!bin) return;

@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { InventoryItem, Stock, Location, PrintableLabel } from '../types';
 import { XMarkIcon } from './icons/XMarkIcon';
 import { PlusIcon } from './icons/PlusIcon';
@@ -110,6 +111,8 @@ const CalculatorOverlay: React.FC<{
 };
 
 const EditItemModal: React.FC<EditItemModalProps> = ({ item, stock, locations, onClose, onEditItem, onDelete, onPrintSpecificLabel, fieldToFocus }) => {
+    // Owns the keyboard while open (Tab stays inside), but Escape does not close it: typed changes would be lost.
+    const dialogRef = useDialogFocus(true, onClose, { closeOnEscape: false });
     const db = useDb();
     const initialItem = useRef(item);
     const initialStock = useRef(stock);
@@ -388,7 +391,7 @@ const EditItemModal: React.FC<EditItemModalProps> = ({ item, stock, locations, o
 
     // z-[110]: above Inventory Management (z-[100]) and other primary overlays; below print/barcode sheets (z-[140])
     return (
-        <div className="fixed inset-0 z-[110] flex justify-end bg-black/40">
+        <div ref={dialogRef} className="fixed inset-0 z-[110] flex justify-end bg-black/40">
             <div className="flex h-full w-full max-w-[640px] flex-col bg-white shadow-2xl animate-fade-in-down" role="dialog" aria-modal="true" aria-label={`Edit ${item.id}`}>
                 <form onSubmit={handleSubmit} className="flex h-full flex-col">
                     <div className="flex items-start justify-between gap-4 border-b border-neutral-200 px-6 py-4">

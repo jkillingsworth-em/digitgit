@@ -69,18 +69,16 @@ export interface LocationSummary {
   lastCounted?: Date;
 }
 
-/** On-order (PO) stock records are not on the shelf, so on-hand totals leave them out. */
-export const isOnHand = (entry: { source?: string }) => entry.source !== 'PO';
-
-/** Units on hand across all locations. */
+/** Units on hand across all locations. Every stock record is on the shelf: `source` PO only means
+ *  it was received against a purchase order, so it counts like OH stock. */
 export function totalOnHand(stock: StockLike[]): number {
-  return stock.reduce((sum, entry) => (isOnHand(entry) ? sum + entry.quantity : sum), 0);
+  return stock.reduce((sum, entry) => sum + entry.quantity, 0);
 }
 
 /** Units on hand at one location, and how many different parts have a non-zero quantity there.
  *  Home and the Locations page both use this, so their numbers agree. */
 export function locationOnHand(locationId: string, stock: StockLike[]): { units: number; parts: number } {
-  const here = stock.filter(entry => entry.locationId === locationId && isOnHand(entry));
+  const here = stock.filter(entry => entry.locationId === locationId);
   return {
     units: here.reduce((sum, entry) => sum + entry.quantity, 0),
     parts: new Set(here.filter(entry => entry.quantity !== 0).map(entry => entry.itemId)).size,
@@ -91,14 +89,14 @@ export function locationOnHand(locationId: string, stock: StockLike[]): { units:
 export function summarizeLocations(locations: LocationLike[], items: ItemLike[], stock: StockLike[], counts: CountLike[] = []): LocationSummary[] {
   const itemById = new Map(items.map(item => [item.id, item]));
   const totals = new Map<string, number>();
-  stock.forEach(s => { if (s.source !== 'PO') totals.set(s.itemId, (totals.get(s.itemId) || 0) + s.quantity); });
+  stock.forEach(s => { totals.set(s.itemId, (totals.get(s.itemId) || 0) + s.quantity); });
   const isLow = (itemId: string) => {
     const item = itemById.get(itemId);
     return item?.lowAlertQuantity !== undefined && item.lowAlertQuantity > 0 && (totals.get(itemId) || 0) <= item.lowAlertQuantity;
   };
 
   return locations.map(loc => {
-    const here = stock.filter(s => s.locationId === loc.id && s.source !== 'PO');
+    const here = stock.filter(s => s.locationId === loc.id);
     const byBin = new Map<string, { parts: Set<string>; units: number; categories: Map<string, number> }>();
     (loc.subLocations || []).forEach(bin => { const b = bin.trim().toUpperCase(); if (b) byBin.set(b, { parts: new Set(), units: 0, categories: new Map() }); });
     here.forEach(s => {
