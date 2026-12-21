@@ -55,7 +55,6 @@ const DashboardMetricDetail = lazy(() => import('./components/DashboardMetricDet
 const TailoredExportModal = lazy(() => import('./components/TailoredExportModal'));
 const SelectPrintLocationModal = lazy(() => import('./components/SelectPrintLocationModal'));
 const InventoryManagementModal = lazy(() => import('./components/InventoryManagementModal'));
-const DatabaseAudit = lazy(() => import('./components/DatabaseAudit'));
 const SageCheck = lazy(() => import('./components/SageCheck'));
 const LocationsPage = lazy(() => import('./components/LocationsPage'));
 const CategoriesPage = lazy(() => import('./components/CategoriesPage'));
@@ -92,7 +91,6 @@ type ViewType =
   | 'admin-hub'
   | 'admin-categories'
   | 'admin-locations'
-  | 'admin-audit'
   | 'admin-activity'
   | 'exceptions'
   | 'cycle-count'
@@ -266,7 +264,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
   }, []);
   const [viewAsStaff, setViewAsStaff] = useState(false);
   const isAdmin = hasAdminClaim && !(canViewAsStaff && viewAsStaff);
-  const adminViews = new Set<ViewType>(['admin-hub', 'admin-categories', 'admin-locations', 'admin-audit', 'admin-activity', 'inventory-management', 'import-export']);
+  const adminViews = new Set<ViewType>(['admin-hub', 'admin-categories', 'admin-locations', 'admin-activity', 'inventory-management', 'import-export']);
   useEffect(() => {
     let active = true;
     void auth.currentUser?.getIdTokenResult().then(result => {
@@ -1722,38 +1720,6 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
     [items, locations, showToast, stock],
   );
 
-  const handleFixInvalidItem = useCallback(
-    async (item: InventoryItem) => {
-      try {
-        const sanitized = sanitizeInventoryItem(item);
-        await setDoc(doc(firestoreDb, 'inventory', sanitized.id), sanitized, { merge: true });
-        void recordActivity(firestoreDb, { kind: 'tools', title: `Fixed part ${sanitized.id} (Database tools)`, lines: [{ itemId: sanitized.id, text: 'Fixed invalid fields (Database tools)' }] });
-        showToast(`Item ${sanitized.id} normalized.`, 'success');
-      } catch (err) {
-        console.error(err);
-        showToast('Failed to fix item.', 'error');
-        throw err;
-      }
-    },
-    [firestoreDb, showToast],
-  );
-
-  const handleDeleteStockEntry = useCallback(
-    async (entry: Stock) => {
-      if (!entry.docId) return;
-      try {
-        await deleteDoc(doc(firestoreDb, 'stock', entry.docId));
-        void recordActivity(firestoreDb, { kind: 'tools', title: `Removed a stock record for ${entry.itemId}`, lines: [{ itemId: entry.itemId, text: `Removed stock record ${binTextOf(entry.locationId, entry.subLocationDetail)} (${Number(entry.quantity).toLocaleString()}) in Database tools` }] });
-        showToast('Stock record removed.', 'success');
-      } catch (err) {
-        console.error(err);
-        showToast('Failed to remove stock record.', 'error');
-        throw err;
-      }
-    },
-    [firestoreDb, showToast, binTextOf],
-  );
-
   const clearInventoryFilters = useCallback(() => {
     setFilterCategories([]);
     setFilterLocations([]);
@@ -1999,7 +1965,6 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
                         onWarehouseClick={handleWarehouseDashboardDrilldown}
                         onAdminCategories={() => setCurrentView('admin-categories')}
                         onAdminLocations={() => setCurrentView('admin-locations')}
-                        onDatabaseManagement={() => setCurrentView('admin-audit')}
                         onActivityClick={() => handleNavigationViewChange('admin-activity')}
                         onExceptionsClick={() => setCurrentView('exceptions')}
                         onCycleCountClick={() => setCurrentView('cycle-count')}
@@ -2069,7 +2034,6 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
                   onOpenInventoryConsole={() => openInventoryManagement('EDIT')}
                   onGoToCategories={() => setCurrentView('admin-categories')}
                   onGoToLocations={() => setCurrentView('admin-locations')}
-                  onGoToDatabase={() => setCurrentView('admin-audit')}
                   onGoToExceptions={() => setCurrentView('exceptions')}
                   onGoToCycleCount={() => setCurrentView('cycle-count')}
                   onOpenImportExport={() => handleNavigationViewChange('import-export')}
@@ -2116,16 +2080,6 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
               ) : currentView === 'admin-activity' && isAdmin ? (
                 <Suspense fallback={<div className="text-center py-20">Loading activity…</div>}>
                   <ActivityPage locations={locations} />
-                </Suspense>
-              ) : currentView === 'admin-audit' && isAdmin ? (
-                <Suspense fallback={<div className="text-center py-20">Loading audit tools...</div>}>
-                  <DatabaseAudit
-                    items={items}
-                    stock={stock}
-                    onFixItem={handleFixInvalidItem}
-                    onDeleteStock={handleDeleteStockEntry}
-                    onBack={() => setCurrentView('dashboard')}
-                  />
                 </Suspense>
               ) : currentView === 'exceptions' ? (
                 <Suspense fallback={<div className="text-center py-20">Loading Sage check…</div>}>

@@ -18,7 +18,6 @@ interface DesktopDashboardProps {
     onWarehouseClick: (locationId: string) => void;
     onAdminCategories: () => void;
     onAdminLocations: () => void;
-    onDatabaseManagement: () => void;
     onActivityClick?: () => void;
     onExceptionsClick?: () => void;
     onCycleCountClick?: () => void;

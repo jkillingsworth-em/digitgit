@@ -10,7 +10,6 @@ interface AdminHubProps {
   onOpenInventoryConsole: () => void;
   onGoToCategories: () => void;
   onGoToLocations: () => void;
-  onGoToDatabase: () => void;
   onGoToExceptions: () => void;
   onGoToCycleCount: () => void;
   onOpenImportExport: () => void;
@@ -25,7 +24,6 @@ const AdminHub: React.FC<AdminHubProps> = ({
   onOpenInventoryConsole,
   onGoToCategories,
   onGoToLocations,
-  onGoToDatabase,
   onGoToExceptions,
   onGoToCycleCount,
   onOpenImportExport,
@@ -69,15 +67,6 @@ const AdminHub: React.FC<AdminHubProps> = ({
               <div>
                 <div className="text-lg font-bold text-neutral-900 ">Location Management</div>
                 <p className="text-sm text-neutral-600 font-medium">Manage warehouses, sub-locations, and print prompts in one place.</p>
-              </div>
-            </div>
-          </button>
-          <button onClick={onGoToDatabase} className={buttonClass}>
-            <div className="flex items-center gap-4">
-              <div className="p-3 rounded-xl bg-sky-50 text-sky-600"><CheckIcon className="w-6 h-6" /></div>
-              <div>
-                <div className="text-lg font-bold text-neutral-900 ">Database Management</div>
-                <p className="text-sm text-neutral-600 font-medium">Run integrity checks, cleanup routines, and database maintenance tools.</p>
               </div>
             </div>
           </button>
