@@ -10,10 +10,9 @@ interface DatabaseAuditProps {
     onFixItem: (item: InventoryItem) => Promise<void>;
     onDeleteStock: (stock: Stock) => Promise<void>;
     onBack: () => void;
-    onPurgeLegacyCategoryColors: () => void;
 }
 
-const DatabaseAudit: React.FC<DatabaseAuditProps> = ({ items, stock, onFixItem, onDeleteStock, onBack, onPurgeLegacyCategoryColors }) => {
+const DatabaseAudit: React.FC<DatabaseAuditProps> = ({ items, stock, onFixItem, onDeleteStock, onBack }) => {
     const orphanStock = useMemo(() => {
         const itemIds = new Set(items.map(item => item.id));
         return stock.filter(entry => !itemIds.has(entry.itemId));
@@ -34,9 +33,6 @@ const DatabaseAudit: React.FC<DatabaseAuditProps> = ({ items, stock, onFixItem, 
                     <p className="text-sm font-bold text-neutral-500 mt-1">Health check and advanced data operations.</p>
                 </div>
                 <div className="flex gap-2 mt-4 md:mt-0">
-                    <button onClick={onPurgeLegacyCategoryColors} className="px-6 py-3 bg-amber-500 text-white font-bold rounded-lg hover:bg-amber-600 transition-colors shadow-sm flex items-center gap-2">
-                        <TrashIcon className="w-5 h-5" /> Purge Legacy Colors
-                    </button>
                     <button onClick={onBack} className="px-6 py-3 bg-neutral-100 text-neutral-800 font-bold rounded-lg hover:bg-neutral-200 transition-colors">
                         Back to home
                     </button>

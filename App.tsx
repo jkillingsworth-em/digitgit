@@ -1754,36 +1754,6 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
     [firestoreDb, showToast, binTextOf],
   );
 
-  const handlePurgeLegacyCategoryColors = useCallback(async () => {
-    if (!window.confirm('Delete all legacy categoryColors documents?')) return;
-    try {
-      const batchLimit = 400;
-      let batch = writeBatch(firestoreDb);
-      let count = 0;
-      let deleted = 0;
-      const commit = async () => {
-        if (count > 0) {
-          await batch.commit();
-          batch = writeBatch(firestoreDb);
-          count = 0;
-        }
-      };
-
-      const colorsSnap = await getDocs(collection(firestoreDb, 'categoryColors'));
-      for (const d of colorsSnap.docs) {
-        batch.delete(d.ref);
-        count++;
-        deleted++;
-        if (count >= batchLimit) await commit();
-      }
-      await commit();
-      showToast(deleted > 0 ? `Removed ${deleted} legacy categoryColors docs.` : 'No legacy categoryColors docs found.', 'success');
-    } catch (e) {
-      console.error(e);
-      showToast('Failed to purge legacy categoryColors docs.', 'error');
-    }
-  }, [showToast, firestoreDb]);
-
   const clearInventoryFilters = useCallback(() => {
     setFilterCategories([]);
     setFilterLocations([]);
@@ -2155,7 +2125,6 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
                     onFixItem={handleFixInvalidItem}
                     onDeleteStock={handleDeleteStockEntry}
                     onBack={() => setCurrentView('dashboard')}
-                    onPurgeLegacyCategoryColors={handlePurgeLegacyCategoryColors}
                   />
                 </Suspense>
               ) : currentView === 'exceptions' ? (
