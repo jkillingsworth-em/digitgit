@@ -50,11 +50,11 @@ const ISSUE_BY_ID = new Map(ISSUES.map(issue => [issue.id, issue]));
 
 const hasNumber = (value: unknown): value is number => value !== undefined && value !== null && Number.isFinite(Number(value));
 
-/** Everything the Sage check page lists, worst first. App on-hand excludes stock that is still on order (PO). */
+/** Everything the Sage check page lists, worst first. App on hand includes stock received against a PO. */
 export function computeSageCheck(items: InventoryItem[], stock: Stock[], locations: Location[]): SageCheckRow[] {
   const locationName = new Map(locations.map(loc => [loc.id, loc.name]));
   const itemIds = new Set(items.map(item => item.id));
-  const onHand = stock.filter(entry => entry.source !== 'PO');
+  const onHand = stock;
   const byItem = new Map<string, Stock[]>();
   onHand.forEach(entry => byItem.set(entry.itemId, [...(byItem.get(entry.itemId) || []), entry]));
   const whereText = (entries: Stock[]) => entries
@@ -155,7 +155,7 @@ const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin,
   const suggestedCountLocation = () => {
     const votes = new Map<string, number>();
     picked.forEach(itemId => {
-      const here = stock.filter(s => s.itemId === itemId && s.source !== 'PO' && s.quantity > 0).sort((a, b) => b.quantity - a.quantity)[0];
+      const here = stock.filter(s => s.itemId === itemId && s.quantity > 0).sort((a, b) => b.quantity - a.quantity)[0];
       let locationId = here?.locationId;
       if (!locationId) {
         const primary = items.find(i => i.id === itemId)?.sageBins?.[0];
@@ -505,7 +505,7 @@ const SageCheck: React.FC<SageCheckProps> = ({ items, stock, locations, isAdmin,
               })}
             </tbody>
           </table>
-          <p className="border-t border-neutral-200 px-4 py-2.5 text-xs text-neutral-500">Difference = app minus Sage. App on hand leaves out stock that’s still on order.</p>
+          <p className="border-t border-neutral-200 px-4 py-2.5 text-xs text-neutral-500">Difference = app minus Sage. App on hand includes stock received on a PO.</p>
         </div>
       )}
 

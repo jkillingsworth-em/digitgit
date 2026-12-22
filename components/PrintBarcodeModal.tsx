@@ -4,6 +4,7 @@ import Barcode from 'react-barcode';
 import { PrintableLabel } from '../types';
 import { XMarkIcon } from './icons/XMarkIcon';
 import { PrinterIcon } from './icons/PrinterIcon';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 
 interface BarcodeSheetModalProps {
   labels: PrintableLabel[];
@@ -11,6 +12,7 @@ interface BarcodeSheetModalProps {
 }
 
 const BarcodeSheetModal: React.FC<BarcodeSheetModalProps> = ({ labels, onClose }) => {
+  const dialogRef = useDialogFocus(true, onClose);
   const printableAreaRef = useRef<HTMLDivElement>(null);
 
   const handlePrint = () => {
@@ -102,11 +104,11 @@ const BarcodeSheetModal: React.FC<BarcodeSheetModalProps> = ({ labels, onClose }
   };
 
   return (
-    <div className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[140] p-4">
+    <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Label print queue" className="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center z-[140] p-4">
       <div className="modal-container max-w-2xl bg-white rounded-xl shadow-2xl flex flex-col max-h-[90vh]">
           <div className="modal-header border-b border-neutral-100 flex-shrink-0">
               <h2 className="text-xl font-bold text-neutral-900 ">Label Print Queue</h2>
-              <button type="button" onClick={onClose} className="bg-em-red text-white p-1 rounded-md hover:bg-red-700 transition-colors shadow-sm">
+              <button type="button" onClick={onClose} aria-label="Close label print queue" className="bg-em-red text-white p-1 rounded-md hover:bg-red-700 transition-colors shadow-sm">
                   <XMarkIcon className="w-6 h-6" />
               </button>
           </div>

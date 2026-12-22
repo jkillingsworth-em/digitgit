@@ -51,7 +51,7 @@ export function describeStockChanges(before: StockFields[], after: StockFields[]
   const old = new Map(before.map(s => [key(s), s]));
   const now = new Map(after.map(s => [key(s), s]));
   const out: string[] = [];
-  const label = (s: StockFields) => `${binLabel(locationName(s.locationId), s.subLocationDetail)}${s.source === 'PO' ? ' (on order)' : ''}`;
+  const label = (s: StockFields) => `${binLabel(locationName(s.locationId), s.subLocationDetail)}${s.source === 'PO' ? ' (received on PO)' : ''}`;
   now.forEach((s, k) => {
     const was = old.get(k);
     if (!was) { if (s.quantity !== 0) out.push(`added ${label(s)} ${s.quantity.toLocaleString()}`); return; }

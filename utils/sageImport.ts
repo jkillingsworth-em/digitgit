@@ -380,7 +380,7 @@ export function buildSageImportPlan(
       const { prefix, subLocation } = splitBinCode(primary);
       const locationId = prefixMap[prefix];
       if (!locationId || !subLocation) return [];
-      const entry = stock.find(s => s.itemId === line.itemId && s.locationId === locationId && s.source !== 'PO');
+      const entry = stock.find(s => s.itemId === line.itemId && s.locationId === locationId);
       const current = (entry?.subLocationDetail || '').trim().toUpperCase();
       if (!entry || current === subLocation) return [];
       return [{ docId: entry.docId || `${line.itemId}_${locationId}`, itemId: line.itemId, locationId, from: current, to: subLocation }];

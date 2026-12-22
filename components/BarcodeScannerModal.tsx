@@ -1,5 +1,6 @@
 
 import React, { useEffect, useRef, useState } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { XMarkIcon } from './icons/XMarkIcon';
 
 interface BarcodeScannerModalProps {
@@ -9,7 +10,8 @@ interface BarcodeScannerModalProps {
     zIndexClassName?: string;
 }
 
-const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ isOpen, onClose, onScan, zIndexClassName = 'z-50' }) => {
+const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ isOpen, onClose, onScan, zIndexClassName = 'z-[65]' }) => {
+    const dialogRef = useDialogFocus(isOpen, onClose);
     const videoRef = useRef<HTMLVideoElement>(null);
     const [error, setError] = useState('');
     const codeReaderRef = useRef<any>(null);
@@ -89,6 +91,7 @@ const BarcodeScannerModal: React.FC<BarcodeScannerModalProps> = ({ isOpen, onClo
 
     return (
         <div 
+            ref={dialogRef}
             className={`fixed inset-0 bg-black bg-opacity-75 flex items-center justify-center ${zIndexClassName} p-4`}
             role="dialog"
             aria-modal="true"

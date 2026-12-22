@@ -1,4 +1,5 @@
 import React, { useMemo, useState } from 'react';
+import { locationOnHand, totalOnHand } from '../utils/browse';
 import RecentActivity from './RecentActivity';
 import { InventoryItem, Stock, Location } from '../types';
 import { ArrowRightLeftIcon } from './icons/ArrowRightLeftIcon';
@@ -17,7 +18,6 @@ interface DesktopDashboardProps {
     onWarehouseClick: (locationId: string) => void;
     onAdminCategories: () => void;
     onAdminLocations: () => void;
-    onDatabaseManagement: () => void;
     onActivityClick?: () => void;
     onExceptionsClick?: () => void;
     onCycleCountClick?: () => void;
@@ -93,14 +93,12 @@ const DesktopDashboard: React.FC<DesktopDashboardProps> = ({
 }) => {
     const [query, setQuery] = useState('');
 
-    const totalUnits = useMemo(() => stock.reduce((sum, s) => sum + s.quantity, 0), [stock]);
+    const totalUnits = useMemo(() => totalOnHand(stock), [stock]);
 
     const warehouseData = useMemo(() => {
         return locations
             .map(loc => {
-                const locStock = stock.filter(s => s.locationId === loc.id);
-                const totalQty = locStock.reduce((sum, s) => sum + s.quantity, 0);
-                const uniqueItems = new Set(locStock.map(s => s.itemId)).size;
+                const { units: totalQty, parts: uniqueItems } = locationOnHand(loc.id, stock);
                 return { ...loc, totalQty, uniqueItems };
             })
             .sort((a, b) => b.totalQty - a.totalQty);

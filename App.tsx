@@ -22,6 +22,7 @@ import { InventoryItem, Location, PurchaseOrderRecord, Stock, ReportDataItem, Pr
 import { DEFAULT_BIN, binLabel, locationCode, planNewParts, type SageImportPlan } from './utils/sageImport';
 import { findBin, knownBins } from './utils/binCodes';
 import { recordActivity } from './utils/recordActivity';
+import { mergeReceipt } from './utils/receiving';
 import { planCountUndo, stockBefore } from './utils/countUndo';
 import { sheetCategoryLabel, sheetIdFor, sheetIdPrefix, type CountSheet } from './utils/countSheets';
 import { describeItemChanges, describeStockChanges, type AdminActivityLine } from './utils/adminLog';
@@ -54,7 +55,6 @@ const DashboardMetricDetail = lazy(() => import('./components/DashboardMetricDet
 const TailoredExportModal = lazy(() => import('./components/TailoredExportModal'));
 const SelectPrintLocationModal = lazy(() => import('./components/SelectPrintLocationModal'));
 const InventoryManagementModal = lazy(() => import('./components/InventoryManagementModal'));
-const DatabaseAudit = lazy(() => import('./components/DatabaseAudit'));
 const SageCheck = lazy(() => import('./components/SageCheck'));
 const LocationsPage = lazy(() => import('./components/LocationsPage'));
 const CategoriesPage = lazy(() => import('./components/CategoriesPage'));
@@ -91,7 +91,6 @@ type ViewType =
   | 'admin-hub'
   | 'admin-categories'
   | 'admin-locations'
-  | 'admin-audit'
   | 'admin-activity'
   | 'exceptions'
   | 'cycle-count'
@@ -265,7 +264,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
   }, []);
   const [viewAsStaff, setViewAsStaff] = useState(false);
   const isAdmin = hasAdminClaim && !(canViewAsStaff && viewAsStaff);
-  const adminViews = new Set<ViewType>(['admin-hub', 'admin-categories', 'admin-locations', 'admin-audit', 'admin-activity', 'inventory-management', 'import-export']);
+  const adminViews = new Set<ViewType>(['admin-hub', 'admin-categories', 'admin-locations', 'admin-activity', 'inventory-management', 'import-export']);
   useEffect(() => {
     let active = true;
     void auth.currentUser?.getIdTokenResult().then(result => {
@@ -744,15 +743,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
                 }
                 // Keep existing barcode, source, and receipt history unless
                 // the receipt explicitly supplies replacement metadata.
-                const record = sanitizeStockItem({
-                  itemId: row.itemId, locationId: row.locationId,
-                  quantity: previous + row.quantity,
-                  source: row.source || existing?.source || 'OH',
-                  subLocationDetail: row.subLocationDetail || existing?.subLocationDetail || DEFAULT_BIN,
-                  locationBarcode: existing?.locationBarcode || '',
-                  poNumber: row.source === 'PO' ? row.poNumber : existing?.poNumber || '',
-                  dateReceived: effectiveDate || existing?.dateReceived || '',
-                } as Stock);
+                const record = sanitizeStockItem(mergeReceipt(existing, row, effectiveDate, DEFAULT_BIN) as Stock);
                 tx.set(current.ref, record);
               });
             });
@@ -999,7 +990,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
             });
           });
           const qtyLines: AdminActivityLine[] = adjustments.map(entry => {
-            const before = stock.find(s => s.itemId === entry.itemId && s.locationId === entry.locationId && s.source !== 'PO');
+            const before = stock.find(s => s.itemId === entry.itemId && s.locationId === entry.locationId);
             const bin = entry.subLocationDetail ?? before?.subLocationDetail;
             const qtyText = `${binTextOf(entry.locationId, bin)} ${Number(before?.quantity || 0).toLocaleString()} → ${entry.quantity.toLocaleString()}`;
             const binText = before && entry.subLocationDetail !== undefined && (before.subLocationDetail || '').toUpperCase() !== (entry.subLocationDetail || '').toUpperCase()
@@ -1328,7 +1319,7 @@ const App: React.FC<AppProps> = ({ userEmail, onSignOut }) => {
     const lines = entries.map(entry => {
       const printed = onSheet.get(entry.itemId);
       const bookQty = printed ? printed.bookQty
-        : Number(stock.find(s => s.itemId === entry.itemId && s.locationId === sheet.locationId && s.source !== 'PO')?.quantity || 0);
+        : Number(stock.find(s => s.itemId === entry.itemId && s.locationId === sheet.locationId)?.quantity || 0);
       return { itemId: entry.itemId, countedQty: entry.countedQty, bookQty, variance: entry.countedQty - bookQty, subLocationDetail: entry.bin || DEFAULT_BIN };
     });
     const { sessionId } = await handleCycleCountPost({
@@ -1729,103 +1720,6 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
     [items, locations, showToast, stock],
   );
 
-  const handleFixInvalidItem = useCallback(
-    async (item: InventoryItem) => {
-      try {
-        const sanitized = sanitizeInventoryItem(item);
-        await setDoc(doc(firestoreDb, 'inventory', sanitized.id), sanitized, { merge: true });
-        void recordActivity(firestoreDb, { kind: 'tools', title: `Fixed part ${sanitized.id} (Database tools)`, lines: [{ itemId: sanitized.id, text: 'Fixed invalid fields (Database tools)' }] });
-        showToast(`Item ${sanitized.id} normalized.`, 'success');
-      } catch (err) {
-        console.error(err);
-        showToast('Failed to fix item.', 'error');
-        throw err;
-      }
-    },
-    [firestoreDb, showToast],
-  );
-
-  const handleDeleteStockEntry = useCallback(
-    async (entry: Stock) => {
-      if (!entry.docId) return;
-      try {
-        await deleteDoc(doc(firestoreDb, 'stock', entry.docId));
-        void recordActivity(firestoreDb, { kind: 'tools', title: `Removed a stock record for ${entry.itemId}`, lines: [{ itemId: entry.itemId, text: `Removed stock record ${binTextOf(entry.locationId, entry.subLocationDetail)} (${Number(entry.quantity).toLocaleString()}) in Database tools` }] });
-        showToast('Stock record removed.', 'success');
-      } catch (err) {
-        console.error(err);
-        showToast('Failed to remove stock record.', 'error');
-        throw err;
-      }
-    },
-    [firestoreDb, showToast, binTextOf],
-  );
-
-  const handlePurgeDatabase = useCallback(async () => {
-    if (!window.confirm('CRITICAL WARNING: PURGE ALL DATA?')) return;
-    if (!window.confirm('Final Warning: Undone.')) return;
-    try {
-      const batchLimit = 400;
-      let batch = writeBatch(firestoreDb);
-      let count = 0;
-      const commit = async () => {
-        if (count > 0) {
-          await batch.commit();
-          batch = writeBatch(firestoreDb);
-          count = 0;
-        }
-      };
-      const sSnap = await getDocs(collection(firestoreDb, 'stock'));
-      for (const d of sSnap.docs) {
-        batch.delete(d.ref);
-        count++;
-        if (count >= batchLimit) await commit();
-      }
-      const iSnap = await getDocs(collection(firestoreDb, 'inventory'));
-      for (const d of iSnap.docs) {
-        batch.delete(d.ref);
-        count++;
-        if (count >= batchLimit) await commit();
-      }
-      await commit();
-      void recordActivity(firestoreDb, { kind: 'tools', title: 'Wiped all inventory and stock (Database tools)', lines: [] });
-      showToast('Database wiped.', 'success');
-    } catch (e) {
-      console.error(e);
-      showToast('Purge failed.', 'error');
-    }
-  }, [showToast, firestoreDb]);
-
-  const handlePurgeLegacyCategoryColors = useCallback(async () => {
-    if (!window.confirm('Delete all legacy categoryColors documents?')) return;
-    try {
-      const batchLimit = 400;
-      let batch = writeBatch(firestoreDb);
-      let count = 0;
-      let deleted = 0;
-      const commit = async () => {
-        if (count > 0) {
-          await batch.commit();
-          batch = writeBatch(firestoreDb);
-          count = 0;
-        }
-      };
-
-      const colorsSnap = await getDocs(collection(firestoreDb, 'categoryColors'));
-      for (const d of colorsSnap.docs) {
-        batch.delete(d.ref);
-        count++;
-        deleted++;
-        if (count >= batchLimit) await commit();
-      }
-      await commit();
-      showToast(deleted > 0 ? `Removed ${deleted} legacy categoryColors docs.` : 'No legacy categoryColors docs found.', 'success');
-    } catch (e) {
-      console.error(e);
-      showToast('Failed to purge legacy categoryColors docs.', 'error');
-    }
-  }, [showToast, firestoreDb]);
-
   const clearInventoryFilters = useCallback(() => {
     setFilterCategories([]);
     setFilterLocations([]);
@@ -2071,7 +1965,6 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
                         onWarehouseClick={handleWarehouseDashboardDrilldown}
                         onAdminCategories={() => setCurrentView('admin-categories')}
                         onAdminLocations={() => setCurrentView('admin-locations')}
-                        onDatabaseManagement={() => setCurrentView('admin-audit')}
                         onActivityClick={() => handleNavigationViewChange('admin-activity')}
                         onExceptionsClick={() => setCurrentView('exceptions')}
                         onCycleCountClick={() => setCurrentView('cycle-count')}
@@ -2141,7 +2034,6 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
                   onOpenInventoryConsole={() => openInventoryManagement('EDIT')}
                   onGoToCategories={() => setCurrentView('admin-categories')}
                   onGoToLocations={() => setCurrentView('admin-locations')}
-                  onGoToDatabase={() => setCurrentView('admin-audit')}
                   onGoToExceptions={() => setCurrentView('exceptions')}
                   onGoToCycleCount={() => setCurrentView('cycle-count')}
                   onOpenImportExport={() => handleNavigationViewChange('import-export')}
@@ -2188,18 +2080,6 @@ void recordActivity(firestoreDb, { kind: 'locations', title: `Removed bin ${binT
               ) : currentView === 'admin-activity' && isAdmin ? (
                 <Suspense fallback={<div className="text-center py-20">Loading activity…</div>}>
                   <ActivityPage locations={locations} />
-                </Suspense>
-              ) : currentView === 'admin-audit' && isAdmin ? (
-                <Suspense fallback={<div className="text-center py-20">Loading audit tools...</div>}>
-                  <DatabaseAudit
-                    items={items}
-                    stock={stock}
-                    onFixItem={handleFixInvalidItem}
-                    onDeleteStock={handleDeleteStockEntry}
-                    onBack={() => setCurrentView('dashboard')}
-                    onTriggerPurge={handlePurgeDatabase}
-                    onPurgeLegacyCategoryColors={handlePurgeLegacyCategoryColors}
-                  />
                 </Suspense>
               ) : currentView === 'exceptions' ? (
                 <Suspense fallback={<div className="text-center py-20">Loading Sage check…</div>}>

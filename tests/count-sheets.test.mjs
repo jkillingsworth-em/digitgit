@@ -11,10 +11,11 @@ const stock = [
   { itemId: 'P1', locationId: 'prod', quantity: 7, source: 'OH', subLocationDetail: 'DEFAULT' },
 ];
 
-test('a sheet lists on-hand parts at the location by item code, with the book quantity kept (not printed)', () => {
+test('a sheet lists on-hand parts (PO-received included) at the location by item code, with the book quantity kept (not printed)', () => {
   assert.deepEqual(buildSheetLines('wh-j', items, stock), [
     { itemId: 'P1', description: 'First <b>', bin: 'ROW-S', bookQty: 3 },
     { itemId: 'P2', description: 'Second', bin: 'ROW-R', bookQty: 5 },
+    { itemId: 'P3', description: 'Third', bin: 'DEFAULT', bookQty: 9 },
   ]);
   assert.deepEqual(buildSheetLines('wh-j', items, stock, ['row-r']).map(l => l.itemId), ['P2']);
 });

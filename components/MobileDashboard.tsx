@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react';
+import { locationOnHand, totalOnHand } from '../utils/browse';
 import { InventoryItem, Location, Stock } from '../types';
 import { MapPinIcon } from './icons/MapPinIcon';
 import { DocumentChartBarIcon } from './icons/DocumentChartBarIcon';
@@ -44,9 +45,7 @@ const MobileDashboard: React.FC<MobileDashboardProps> = ({
 
   const warehouseData = useMemo(() => {
     return locations.map(loc => {
-      const locStock = stock.filter(s => s.locationId === loc.id);
-      const totalQty = locStock.reduce((sum, s) => sum + s.quantity, 0);
-      const uniqueItems = new Set(locStock.map(s => s.itemId)).size;
+      const { units: totalQty, parts: uniqueItems } = locationOnHand(loc.id, stock);
       return { ...loc, totalQty, uniqueItems };
     });
   }, [locations, stock]);
@@ -67,7 +66,7 @@ const MobileDashboard: React.FC<MobileDashboardProps> = ({
   }, [items, stock]);
 
   const uncategorizedCount = useMemo(() => items.filter(item => !item.category?.trim()).length, [items]);
-  const totalUnits = useMemo(() => stock.reduce((sum, entry) => sum + entry.quantity, 0), [stock]);
+  const totalUnits = useMemo(() => totalOnHand(stock), [stock]);
   const uniqueCategoryCount = useMemo(() => new Set(items.map(item => (item.category || '').trim()).filter(Boolean)).size, [items]);
   const lowStockAlertCount = lowStockForecast.length;
   const hasNotifications = lowStockAlertCount > 0 || uncategorizedCount > 0;

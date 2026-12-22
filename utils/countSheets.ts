@@ -126,7 +126,7 @@ export function buildSheetLines(locationId: string, items: ItemLike[], stock: St
   const wanted = new Set(bins.map(b => b.trim().toUpperCase()));
   const byId = new Map(items.map(i => [i.id, i]));
   return stock
-    .filter(s => s.locationId === locationId && s.source !== 'PO' && s.quantity > 0)
+    .filter(s => s.locationId === locationId && s.quantity > 0)
     .filter(s => categoryPath.length === 0 || matchesCategoryPath(byId.get(s.itemId), categoryPath))
     .map(s => ({ itemId: s.itemId, description: byId.get(s.itemId)?.description || '', bin: (s.subLocationDetail || '').trim().toUpperCase() || DEFAULT_BIN, bookQty: s.quantity }))
     .filter(line => wanted.size === 0 || wanted.has(line.bin))

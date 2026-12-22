@@ -1,4 +1,5 @@
 import React, { useMemo } from 'react';
+import { locationOnHand, totalOnHand } from '../utils/browse';
 import { InventoryItem, Location, Stock } from '../types';
 import { DocumentChartBarIcon } from './icons/DocumentChartBarIcon';
 import { ArrowRightLeftIcon } from './icons/ArrowRightLeftIcon';
@@ -25,7 +26,7 @@ const DashboardMetricDetail: React.FC<DashboardMetricDetailProps> = ({
     onBack,
     onOpenLocationInventory,
 }) => {
-    const totalUnits = useMemo(() => stock.reduce((sum, entry) => sum + entry.quantity, 0), [stock]);
+    const totalUnits = useMemo(() => totalOnHand(stock), [stock]);
 
     const totalQuantityByItem = useMemo(() => {
         const totals = new Map<string, number>();
@@ -38,9 +39,7 @@ const DashboardMetricDetail: React.FC<DashboardMetricDetailProps> = ({
     const warehouseBreakdown = useMemo(() => {
         return locations
             .map(location => {
-                const locationStock = stock.filter(entry => entry.locationId === location.id);
-                const unitCount = locationStock.reduce((sum, entry) => sum + entry.quantity, 0);
-                const skuCount = new Set(locationStock.map(entry => entry.itemId)).size;
+                const { units: unitCount, parts: skuCount } = locationOnHand(location.id, stock);
 
                 return {
                     id: location.id,

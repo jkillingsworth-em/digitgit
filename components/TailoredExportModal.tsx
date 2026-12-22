@@ -46,7 +46,7 @@ const TailoredExportModal: React.FC<TailoredExportModalProps> = ({ onClose, onEx
             </div>
             <div className="p-6">
                 <p className="mb-5 text-[15px] text-neutral-600">
-                    One row per part per location. Item code, description, location, on hand or on order, and quantity are always included. Pick any extra columns:
+                    One row per part per location. Item code, description, location, source (OH, or PO for stock received on a purchase order), and quantity are always included. Pick any extra columns:
                 </p>
                 <div className="grid grid-cols-2 gap-2.5">
                     {optionalFields.map(field => {

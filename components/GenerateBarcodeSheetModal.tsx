@@ -1,5 +1,6 @@
 
 import React, { useState, useMemo, useEffect } from 'react';
+import { useDialogFocus } from '../hooks/useDialogFocus';
 import { knownBins } from '../utils/binCodes';
 import { binLabel } from '../utils/sageImport';
 import { XMarkIcon } from './icons/XMarkIcon';
@@ -27,6 +28,7 @@ const TYPE_LABELS: Record<PrintType, string> = { search: 'Search', selected: 'Se
 
 const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ onClose, onGenerate, items, stock, locations, selectedItemIds, initialPrintType = 'search', initialLocationId = '', zIndexClassName }) => {
     const [printType, setPrintType] = useState<PrintType>(initialPrintType);
+    const dialogRef = useDialogFocus(true, onClose);
     const [selectedCategory, setSelectedCategory] = useState('');
     const [selectedLocation, setSelectedLocation] = useState(initialLocationId);
     const [searchQuery, setSearchQuery] = useState('');
@@ -201,14 +203,14 @@ const GenerateBarcodeSheetModal: React.FC<GenerateBarcodeSheetModalProps> = ({ o
     };
 
     return (
-        <div className={`fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center ${zIndexClassName || 'z-50'} p-4`}>
+        <div ref={dialogRef} role="dialog" aria-modal="true" aria-label="Print labels" className={`fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center ${zIndexClassName || 'z-[65]'} p-4`}>
             <div className="modal-container max-w-xl overflow-hidden flex flex-col max-h-[90vh] bg-white rounded-2xl shadow-2xl">
                 <div className="modal-header border-b border-neutral-100 bg-white p-6">
                     <h2 className="text-xl font-bold text-neutral-900 tracking-tight flex items-center gap-3">
                         <BarcodeIcon className="w-6 h-6 text-em-red" />
                         Print labels
                     </h2>
-                    <button type="button" onClick={onClose} className="bg-em-red text-white p-1 rounded-md hover:bg-red-700 transition-colors shadow-sm">
+                    <button type="button" onClick={onClose} aria-label="Close print labels" className="bg-em-red text-white p-1 rounded-md hover:bg-red-700 transition-colors shadow-sm">
                         <XMarkIcon className="w-6 h-6" />
                     </button>
                 </div>

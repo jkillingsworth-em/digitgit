@@ -891,7 +891,7 @@ const InventoryTable: React.FC<InventoryTableProps> = ({
     /** Where the part is: its bins with stock, largest first. Two show; the rest sit behind "+N more". */
     const WhereCell = ({ item }: { item: InventoryItemUI }) => {
         const bins = item.locationsWithStock
-            .filter(s => s.source !== 'PO' && s.quantity !== 0)
+            .filter(s => s.quantity !== 0)
             .sort((a, b) => b.quantity - a.quantity);
         if (bins.length === 0) return <span className="text-xs text-neutral-500">Unassigned</span>;
         const all = bins.map(s => `${binLabel(s.locationName, s.subLocationDetail)}: ${s.quantity.toLocaleString()}`).join('\n');
